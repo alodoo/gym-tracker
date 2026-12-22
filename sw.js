@@ -1,6 +1,6 @@
 // The page is fetched fresh when online (so updates arrive) and served from cache when offline.
 // Requests to other sites (meal sync) are never cached.
-const CACHE = "gym-tracker-v1.3";
+const CACHE = "gym-tracker-v1.4";
 const FILES = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
