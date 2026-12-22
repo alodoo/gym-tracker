@@ -1620,16 +1620,23 @@ function estMinutes(items) { return Math.max(20, Math.round((items.reduce((a, i)
 
 /* ---------------- Welcome ---------------- */
 function viewWelcome() {
+  const inn = CLOUD.ok && pendingCloud();
+  const top = inn
+    ? `<h1 class="w-title">${inn.name ? `Hi, ${esc(inn.name)}` : "You're in"}</h1>
+    <p class="w-sub">Signed in as ${esc(inn.email)}. How do you want to start?</p>`
+    : `<h1 class="w-title">Gym Tracker</h1>
+    <p class="w-sub">Plan your training blocks, log a session in seconds, and get told exactly when to add weight.</p>`;
+  const google = CLOUD.ok && !inn;
   return `<main class="welcome">
     <div class="mark">${I.bolt}</div>
-    <h1 class="w-title">Gym Tracker</h1>
-    <p class="w-sub">Plan your training blocks, log a session in seconds, and get told exactly when to add weight.</p>
+    ${top}
     <div class="w-actions">
-      <button class="btn primary" onclick="A.startMine()">Start with my plan</button>
-      <button class="btn" onclick="A.loadDemo()">Explore with demo data</button>
+      ${google ? `<button class="btn primary" id="cl-google" onclick="A.signInGoogle()" ${CLOUD.signing ? "disabled" : ""}>${CLOUD.signing ? "Signing in…" : "Continue with Google"}</button>` : ""}
+      <button class="btn ${google ? "" : "primary"}" onclick="A.startMine()">${google ? "Start without an account" : "Start with my plan"}</button>
+      <button class="btn ${google ? "ghost" : ""}" onclick="A.loadDemo()">Explore with demo data</button>
       <a class="btn ghost" href="#/backup">Restore a backup</a>
     </div>
-    <p class="w-foot">Training stays on this phone. Meals sync only if you sign in.</p>
+    <p class="w-foot">${inn ? `Your meals sync. Training stays on this phone. <button class="link" onclick="A.signOutPending()">Not you? Sign out</button>` : `Training stays on this phone.${google ? " Signing in only syncs your meals." : ""}`}</p>
   </main>`;
 }
 
@@ -2194,7 +2201,7 @@ function viewMe() {
     <a class="row-link" href="#/library"><div><h3>Exercises</h3><p class="muted">Add, rename or regroup</p></div>${I.right}</a>
     <a class="row-link" href="#/backup"><div><h3>Backup & restore</h3><p class="muted">Copy everything to a file or another phone</p></div>${I.right}</a>
     <div class="stack">${S.demo ? `<button class="btn" onclick="A.confirmClear()">Clear demo data and start fresh</button>` : `<button class="btn" onclick="A.confirmDemo()">Load demo data</button>`}<button class="link danger" onclick="A.confirmClear()">Erase all data</button></div>
-    <p class="muted small">Gym Tracker 1.2. Training data lives only in this browser on this device.</p></main>`;
+    <p class="muted small">Gym Tracker 1.3. Training data lives only in this browser on this device.</p></main>`;
 }
 
 function viewBackup() {
@@ -2334,7 +2341,23 @@ async function authCall(path, body) {
   if (!r.ok) throw new Error(j.msg || j.error_description || j.message || `Error ${r.status}`);
   return j;
 }
+/* Signed in from the welcome screen, before there is a profile on this phone: hold the session until one is made */
+const PENDING_KEY = "gt_cloud_pending";
+function pendingCloud() { try { return JSON.parse(localStorage.getItem(PENDING_KEY)); } catch (e) { return null; } }
+function adoptCloud(useName) {
+  const c = pendingCloud();
+  if (!c || !S) return;
+  const { name, ...cloud } = c;
+  S.cloud = cloud;
+  if (useName && name) S.settings.name = name;
+  localStorage.removeItem(PENDING_KEY);
+}
 function keepSession(j) {
+  if (!S) {
+    const u = j.user || {}, md = u.user_metadata || {};
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ name: String(md.given_name || md.full_name || md.name || "").trim().split(/\s+/)[0], email: u.email || "", userId: u.id || "", access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000 }));
+    return;
+  }
   S.cloud = { email: j.user?.email || S.cloud?.email || "", userId: j.user?.id || S.cloud?.userId || "", access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000 };
   saveState();
 }
@@ -2362,11 +2385,12 @@ async function googleFinish() {
   try { verifier = localStorage.getItem(PKCE_KEY); localStorage.removeItem(PKCE_KEY); } catch (e) {}
   const say = (m) => setTimeout(() => toast(m), 500);
   if (err) { say(/denied/i.test(err) ? "Google sign-in cancelled" : err); return; }
-  if (!verifier || !S) { say("Open the app from its icon and sign in there"); return; }
+  if (!verifier) { say("Open the app from its icon and sign in there"); return; }
+  CLOUD.signing = true;
   try {
     const j = await authCall("token?grant_type=pkce", { auth_code: code, code_verifier: verifier });
-    keepSession(j); say("Signed in. Syncing meals"); render(true); await syncMeals(true);
-  } catch (e) { say(e.message); }
+    CLOUD.signing = false; keepSession(j); say(S ? "Signed in. Syncing meals" : "Signed in"); render(true); await syncMeals(true);
+  } catch (e) { CLOUD.signing = false; render(true); say(e.message); }
 }
 async function token() {
   if (!cloudOn()) throw new Error("Not signed in");
@@ -2443,7 +2467,7 @@ const A = {
   startMine() {
     S = freshState();
     S.programs.push(makeProgram("fullbody3", D.monday(D.todayIso()), 8, "Full Body 3× + Runs"));
-    saveState(); location.hash = "#/home"; toast("Program started this week");
+    adoptCloud(true); saveState(); location.hash = "#/home"; toast("Program started this week"); syncMeals(true);
   },
   loadDemo() { S = seedDemo(); saveState(); location.hash = "#/home"; render(); },
 
@@ -2723,6 +2747,7 @@ const A = {
       keepSession(j); toast("Signed in. Syncing meals"); render(true); await syncMeals(true);
     } catch (e) { toast(e.message); }
   },
+  signOutPending() { localStorage.removeItem(PENDING_KEY); toast("Signed out"); render(true); },
   async signInGoogle() {
     const b = document.getElementById("cl-google");
     if (b) { b.disabled = true; b.textContent = "Opening Google…"; }
@@ -2780,7 +2805,7 @@ const A = {
       const st = o.state || o;
       if (!st.programs || !st.sessions) throw new Error("bad");
       const keep = S && S.cloud;
-      S = st; S.cloud = keep || null; saveState(); S = loadState();
+      S = st; S.cloud = keep || null; if (!keep) adoptCloud(false); saveState(); S = loadState();
       toast("Backup restored"); location.hash = "#/home"; render();
     } catch (e) { toast("That doesn't look like a Gym Tracker backup"); }
   },
