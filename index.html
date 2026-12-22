@@ -2185,7 +2185,7 @@ function viewMe() {
     ${!CLOUD.ok ? `<p class="muted small">Meal sync works in the installed app. This preview can't reach Supabase.</p>`
       : cloudOn() ? `<div class="tile"><p class="muted">Signed in as ${esc(S.cloud.email)}. Meals Claude logs show up in Fuel${CLOUD.lastSync ? `, last synced ${new Date(CLOUD.lastSync).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}.</p>${CLOUD.error ? `<p class="muted small">Last sync failed: ${esc(CLOUD.error)}</p>` : ""}<div class="row2"><button class="btn" onclick="A.syncNow()">Sync now</button><button class="btn" onclick="A.signOut()">Sign out</button></div></div>`
       : `<div class="tile form"><p class="muted">Sign in once so meals you tell Claude about show up in Fuel. Training stays on this phone.</p>
-        <button class="btn primary" id="cl-google" onclick="A.signInGoogle()">Continue with Google</button>
+        <button class="btn primary" id="cl-google" style="margin-top:14px" onclick="A.signInGoogle()">Continue with Google</button>
         <p class="muted small" style="text-align:center;margin:14px 0 4px">or use email and password</p>
         <label class="frow"><span>Email</span><input id="cl-email" type="email" inputmode="email" autocomplete="username"></label>
         <label class="frow"><span>Password</span><input id="cl-pw" type="password" autocomplete="current-password"></label>
