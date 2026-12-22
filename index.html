@@ -2185,14 +2185,16 @@ function viewMe() {
     ${!CLOUD.ok ? `<p class="muted small">Meal sync works in the installed app. This preview can't reach Supabase.</p>`
       : cloudOn() ? `<div class="tile"><p class="muted">Signed in as ${esc(S.cloud.email)}. Meals Claude logs show up in Fuel${CLOUD.lastSync ? `, last synced ${new Date(CLOUD.lastSync).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}.</p>${CLOUD.error ? `<p class="muted small">Last sync failed: ${esc(CLOUD.error)}</p>` : ""}<div class="row2"><button class="btn" onclick="A.syncNow()">Sync now</button><button class="btn" onclick="A.signOut()">Sign out</button></div></div>`
       : `<div class="tile form"><p class="muted">Sign in once so meals you tell Claude about show up in Fuel. Training stays on this phone.</p>
+        <button class="btn primary" id="cl-google" onclick="A.signInGoogle()">Continue with Google</button>
+        <p class="muted small" style="text-align:center;margin:14px 0 4px">or use email and password</p>
         <label class="frow"><span>Email</span><input id="cl-email" type="email" inputmode="email" autocomplete="username"></label>
         <label class="frow"><span>Password</span><input id="cl-pw" type="password" autocomplete="current-password"></label>
-        <div class="row2"><button class="btn primary" onclick="A.signIn(false)">Sign in</button><button class="btn" onclick="A.signIn(true)">Create account</button></div></div>`}
+        <div class="row2"><button class="btn" onclick="A.signIn(false)">Sign in</button><button class="btn" onclick="A.signIn(true)">Create account</button></div></div>`}
     <h2 class="sec">Data</h2>
     <a class="row-link" href="#/library"><div><h3>Exercises</h3><p class="muted">Add, rename or regroup</p></div>${I.right}</a>
     <a class="row-link" href="#/backup"><div><h3>Backup & restore</h3><p class="muted">Copy everything to a file or another phone</p></div>${I.right}</a>
     <div class="stack">${S.demo ? `<button class="btn" onclick="A.confirmClear()">Clear demo data and start fresh</button>` : `<button class="btn" onclick="A.confirmDemo()">Load demo data</button>`}<button class="link danger" onclick="A.confirmClear()">Erase all data</button></div>
-    <p class="muted small">Gym Tracker 1.1. Training data lives only in this browser on this device.</p></main>`;
+    <p class="muted small">Gym Tracker 1.2. Training data lives only in this browser on this device.</p></main>`;
 }
 
 function viewBackup() {
@@ -2335,6 +2337,36 @@ async function authCall(path, body) {
 function keepSession(j) {
   S.cloud = { email: j.user?.email || S.cloud?.email || "", userId: j.user?.id || S.cloud?.userId || "", access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000 };
   saveState();
+}
+/* Google sign-in: a full-page trip to Google and back (OAuth with PKCE), so no popups and no extra library.
+   The one-time secret stays in this browser; Supabase sends back a short-lived code that only works with it. */
+const PKCE_KEY = "gt_google_verifier";
+const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function googleStart() {
+  const r = await fetch(`${CLOUD.url}/auth/v1/settings`, { headers: { apikey: CLOUD.key } });
+  if (!r.ok) throw new Error("Couldn't reach sign-in. Try again");
+  if (!(await r.json()).external?.google) throw new Error("Google sign-in isn't switched on in Supabase yet");
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  localStorage.setItem(PKCE_KEY, verifier);
+  const p = new URLSearchParams({ provider: "google", redirect_to: location.origin + location.pathname, code_challenge: challenge, code_challenge_method: "s256" });
+  location.assign(`${CLOUD.url}/auth/v1/authorize?${p}`);
+}
+/* Back from Google: swap the code for a session. Runs once at start-up, before the first draw. */
+async function googleFinish() {
+  const back = new URLSearchParams(location.search), frag = new URLSearchParams(location.hash.replace(/^#/, ""));
+  const code = back.get("code"), err = back.get("error_description") || back.get("error") || frag.get("error_description") || frag.get("error");
+  if (!CLOUD.ok || (!code && !err)) return;
+  history.replaceState(null, "", location.pathname + "#/me");
+  let verifier = null;
+  try { verifier = localStorage.getItem(PKCE_KEY); localStorage.removeItem(PKCE_KEY); } catch (e) {}
+  const say = (m) => setTimeout(() => toast(m), 500);
+  if (err) { say(/denied/i.test(err) ? "Google sign-in cancelled" : err); return; }
+  if (!verifier || !S) { say("Open the app from its icon and sign in there"); return; }
+  try {
+    const j = await authCall("token?grant_type=pkce", { auth_code: code, code_verifier: verifier });
+    keepSession(j); say("Signed in. Syncing meals"); render(true); await syncMeals(true);
+  } catch (e) { say(e.message); }
 }
 async function token() {
   if (!cloudOn()) throw new Error("Not signed in");
@@ -2691,6 +2723,12 @@ const A = {
       keepSession(j); toast("Signed in. Syncing meals"); render(true); await syncMeals(true);
     } catch (e) { toast(e.message); }
   },
+  async signInGoogle() {
+    const b = document.getElementById("cl-google");
+    if (b) { b.disabled = true; b.textContent = "Opening Google…"; }
+    try { await googleStart(); }
+    catch (e) { toast(e instanceof TypeError ? "You're offline. Try again when you're connected" : e.message); if (b) { b.disabled = false; b.textContent = "Continue with Google"; } }
+  },
   signOut() {
     A.confirm("Sign out of meal sync?", "Your meals stay saved in Supabase. This phone stops syncing them.", "Sign out", () => { S.cloud = null; S.mealQueue = []; persist("Signed out"); render(true); });
   },
@@ -2759,7 +2797,11 @@ const A = {
 };
 window.A = A;
 
+/* Coming back to this page from Google with the back button: make the button usable again */
+window.addEventListener("pageshow", (e) => { if (e.persisted) render(true); });
+
 /* ---------- Boot ---------- */
+googleFinish();
 render();
 syncMeals(true);
 setTimeout(() => document.getElementById("splash")?.classList.add("hide"), 450);
