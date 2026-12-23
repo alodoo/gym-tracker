@@ -1,6 +1,6 @@
 # Gym tracker
 
-Personal gym and food tracker (PWA, v1.6). Plain HTML, CSS and JavaScript, no build step.
+Personal gym and food tracker (PWA, v1.7). Plain HTML, CSS and JavaScript, no build step.
 
 On iPhone: open https://alodoo.github.io/gym-tracker/ in Safari, then Share > Add to Home Screen.
 
@@ -13,7 +13,8 @@ Works offline and without an account. After signing in with Google or email, tra
 
 ```sh
 node --test tests/coach.test.mjs      # the coach against its rules
-python3 tests/app_test.py             # workout screen, sports, search, touch, opening offline, updates
+python3 tests/app_test.py             # every screen, touch, opening offline, updates
+DAY=2027-01-07 python3 tests/app_test.py   # the same, as if it were that day
 
 python3 -m http.server 8124 &         # the sync tests need the site on port 8124
 python3 tests/sync_test.py            # several phones against a simulated Supabase
@@ -22,6 +23,17 @@ python3 tests/sync_test.py            # several phones against a simulated Supab
 The Python tests need Playwright with Chromium.
 
 ## Changes
+
+**1.7**
+- The workout shows one exercise at a time, the rest on one line each. Tap Done after every set: the last one asks how it felt and opens the next exercise.
+- − and + change weight and reps, and speed up while held. Tapping a number selects it, so typing replaces it.
+- Going back returns to where you were, and a workout reopens at the same exercise.
+- Home offers to continue a workout, says what you did after saving it, and keeps today first when an earlier session was never logged.
+- Undo for removed exercises, calories and meals.
+- The day editor of a program works like the workout, with Swap and Order.
+- An exercise asks for its weight before you can tick it, so the coach can use it next time.
+- No empty charts in the first days.
+- New versions load when you come back to the app.
 
 **1.6**
 - A day can have lifting, a sport or both, saved together as one log.

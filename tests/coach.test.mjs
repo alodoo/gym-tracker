@@ -39,6 +39,12 @@ test("case 5: two sets under the range → one jump lighter", () => {
 test("case 6: a jump over 7.5% starts 2 reps below the range", () => {
   expect(next(bench, [4, 8, 12], history([3, 25, [12, 12, 12, 12]])), 27.5, [6, 6, 6, 6]);
 });
+test("case 6: the note explains why the reps start under the range", () => {
+  const big = next(bench, [5, 4, 6], history([3, 25, [6, 6, 6, 6, 6]])), small = next(bench, [3, 6, 10], history([3, 80, [10, 10, 10]]));
+  assert.deepEqual([big.weight, big.targets[0]], [27.5, 3]);
+  assert.match(big.why, /big jump, so start at 3 reps/);
+  assert.doesNotMatch(small.why, /big jump/);
+});
 test("case 6: the session after a big jump doesn't drop the weight", () => {
   const s = next(bench, [4, 8, 12], history([3, 27.5, [6, 6, 6, 6]], [6, 25, [12, 12, 12, 12]]));
   expect(s, 27.5, [7, 7, 7, 7]);

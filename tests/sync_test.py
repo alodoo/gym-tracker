@@ -29,8 +29,12 @@ def h(rt):
     if st['race']: f=st['race']; st['race']=None; f(DB[who])
     if DB[who]['rev']!=int(qs['rev'][3:]): return j([])
     DB[who]=b; return j([{'rev':b['rev']}])
+  if u.path.endswith('/meals'):
+    if q.method=='POST': m={**json.loads(q.post_data),'id':'m%d'%(len(st['log'])+1000)}; st['log'].append('meal'); MEALS.append(m); return j([m],201)
+    if q.method=='DELETE': MEALS[:]=[m for m in MEALS if m['id']!=qs['id'][3:]]; return j([])
+    return j([{'carbs_g':None,'fat_g':None,**m} for m in MEALS])
   return j([])
-fails=[]
+MEALS=[]; fails=[]
 def ok(n,c,x=''):
   print('PASS' if c else 'FAIL',n,x if not c else ''); (c or fails.append(n))
 LOG='''(d,w)=>{S.sessions=S.sessions.filter(x=>x.date!==d);S.sessions.push({id:uid(),date:d,type:"lift",label:"T",savedAt:d,items:[{ex:"squats",name:"Squats",sets:3,reps:5,setReps:[5,5,5],targets:[5,5,5],min:3,max:5,tag:"solid",weight:w,done:true}]});saveState()}'''
@@ -110,4 +114,11 @@ with sync_playwright() as p:
   ok('program from the account is on the phone',N.evaluate("programFor(D.todayIso())?.id")=='chat123' and 'Run + Arms' in N.inner_text('#app'),N.inner_text('#app')[:200])
   ok('the parked one stays parked',N.evaluate("[7,60].every(n=>programFor(D.addIso(D.todayIso(),n)).id==='chat123')"))
   ok('and the unsent change went up',DB['nora']['doc']['weight'].get(today)==80 and 'chat123' in DB['nora']['doc']['programs'] and DB['nora']['rev']==r0+2,DB['nora']['rev'])
+  # 19 meals: a wrong tap can be undone, also in the account
+  MEALS.append({'id':'c1','eaten_on':today,'meal':'lunch','description':'Lentils','kcal':620,'protein_g':38,'source':'claude'}); N.evaluate("syncMeals(true)"); W(N,500); N.evaluate("location.hash='#/fuel'"); W(N)
+  ok('meal from the account is there','Lentils' in N.inner_text('main'),N.inner_text('main')[:200])
+  N.click('text=+500'); W(N,500); ok('quick add goes up',[m['kcal'] for m in MEALS]==[620,500],MEALS); N.click('#toast button'); W(N,500)
+  ok('undo takes it out of the account',[m['kcal'] for m in MEALS]==[620] and N.evaluate("S.food[D.todayIso()].kcal")==620,(MEALS,N.evaluate("S.food[D.todayIso()]")))
+  N.click('[aria-label="Delete Lentils"]'); W(N,500); ok('meal deleted',MEALS==[] and 'Lentils' not in N.inner_text('.meals') if N.locator('.meals').count() else MEALS==[],MEALS)
+  N.click('#toast button'); W(N,900); ok('and back with undo',len(MEALS)==1 and {k:MEALS[0].get(k) for k in ('description','kcal','protein_g','source','eaten_on','meal')}=={'description':'Lentils','kcal':620,'protein_g':38,'source':'claude','eaten_on':today,'meal':'lunch'} and 'Lentils' in N.inner_text('main'),MEALS)
 print('FAILED' if fails else 'ALL PASS',fails)

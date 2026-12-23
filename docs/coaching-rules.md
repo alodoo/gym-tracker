@@ -27,7 +27,9 @@ These rules decide what the app tells you to lift next session. They are written
 - **Solid:** 1 to 2 reps left (RIR 1–2). This is the target.
 - **Max:** no reps left, or a rep failed.
 
-**Ticks:** exercises start unticked. Choosing a tag ticks the exercise, and a plain tick counts as Solid. Only ticked exercises are logged, unless you say you did them all.
+**Ticks:** exercises start unticked. You can tick them set by set, and the last set asks for the tag, which ticks the exercise. One tap on its circle ticks it whole, as planned, and counts as Solid. Only ticked exercises are logged, unless you say you did them all. An exercise left halfway logs the sets you ticked.
+
+**No weight, no history:** a weighted exercise logged without a weight can't be used for the next suggestion, so the app asks for it before it lets you tick (0 is a valid answer).
 
 **Rep drop-off check:** the app also reads the reps themselves. If reps fall by 3 or more from the first to the last set at the same weight (2 or more when the range tops out at 8 or below), it treats the exercise as Max, whatever the tag says. Example: 11, 10, 8 tagged Easy counts as Max.
 
@@ -45,7 +47,7 @@ After each session, the app checks the working sets against these rules in order
 | 4 | Not all sets at the top, tagged Easy | Same load; +2 reps on each set below the top, capped at the top |
 | 5 | Not all sets at the top, tagged Solid or Max | Same load; +1 rep on each set below the top, capped at the top |
 
-**Big jumps:** when one increment adds more than 7.5% to the load (common with dumbbells, such as 25 to 27.5 kg), the new target is the bottom of the range minus 2 reps, never below half the top. Rule 1 is skipped for the first session after the jump.
+**Big jumps:** when one increment adds more than 7.5% to the load (common with dumbbells, such as 25 to 27.5 kg), the new target is the bottom of the range minus 2 reps, never below half the top. That can be under the range on the screen, so the note says it is a big jump. Rule 1 is skipped for the first session after the jump.
 
 **Progress** means a higher load, or the same load with more total reps than last time. The stall rules use this definition.
 

@@ -1,10 +1,12 @@
 # Browser tests for the workout screen, the search, touch and opening offline.
 # Run: python3 tests/app_test.py   (starts its own web server; needs Playwright and Chrome)
+# DAY=2027-01-07 python3 tests/app_test.py   runs them as if it were that day
 import glob, http.server, os, re, threading, time
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SLOW = {"seconds": 0}
+DAY = os.environ.get("DAY")
 
 
 class Server(http.server.SimpleHTTPRequestHandler):
@@ -42,110 +44,299 @@ with sync_playwright() as p:
         c = browser.new_context(viewport={"width": width, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, service_workers=sw, **opts)
         c.route("https://*.supabase.co/**", lambda r: r.abort())
         g = c.new_page(); g.set_default_timeout(4000)
+        if DAY: g.clock.install(time=f"{DAY}T18:00:00")
         g.on("pageerror", lambda e: ok("no script errors", False, e))
         g.goto(URL); g.wait_for_timeout(300)
         return g
 
     def go(g, h): g.evaluate("h => { location.hash = h }", h); g.wait_for_timeout(150)
 
+    LIFT_DAY = "(() => { for (let i = 0, d = nextSessionDate(); i < 14; i++, d = D.addIso(d, 1)) if (dayFor(d)?.day.type === 'lift' && !recordFor(d)) return d })()"
+
     def workout(width=390):
         """Demo data, today's (or the next) lifting session open. Returns page, date and number of exercises."""
         g = phone(width); g.evaluate("A.loadDemo()"); g.wait_for_timeout(150)
-        d = g.evaluate("(() => { for (let i = 0, d = nextSessionDate(); i < 14; i++, d = D.addIso(d, 1)) if (dayFor(d)?.day.type === 'lift' && !recordFor(d)) return d })()")
+        d = g.evaluate(LIFT_DAY)
         go(g, f"#/log?date={d}")
         return g, d, g.evaluate("S.draft.items.length")
 
-    def type_into(g, sel, text): g.locator(sel).focus(); g.keyboard.press("Control+A"); g.keyboard.type(text)
+    SEVEN = [["squats", 3, 5, 8], ["pullups", 4, 8, 12], ["dips", 3, 10, 15], ["ohp-db", 5, 4, 6], ["lat-raises", 3, 8, 12], ["bicep-curls", 3, 8, 12], ["oh-ext", 3, 10, 12]]
+
+    def seven(width=390, last=True):
+        """Today has seven exercises, the longest day. last: they were logged a week ago, so the coach knows them."""
+        g = phone(width)
+        g.evaluate("""([list, last]) => { S = freshState(); const t = D.todayIso(), w = D.addIso(t, -7);
+            const days = [0,1,2,3,4,5,6].map(() => ({ type: 'rest', label: 'Rest', items: [] }));
+            days[D.wd(t)] = { type: 'lift', label: 'Full Body A', items: list.map(([ex, sets, min, reps]) => ({ ex, sets, min, reps })) };
+            S.programs = [{ id: 'm', name: 'Maintenance', start: last ? D.addIso(w, -7) : t, weeks: 0, days, createdAt: w }];
+            if (last) S.sessions = [D.addIso(w, -7), w].map((date) => ({ id: 'l' + date, date, programId: 'm', type: 'lift', label: 'Full Body A', items: list.map(([ex, sets, min, max]) => ({ ex, name: S.library[ex].name, sets, reps: min,
+              setReps: Array(sets).fill(min), targets: Array(sets).fill(min), min, max, tag: 'solid', weight: S.library[ex].type === 'bodyweight' ? 0 : 20, done: true })) }));
+            saveState(); location.hash = '#/log?date=' + t; render() }""", [SEVEN, last])
+        g.wait_for_timeout(200); return g, g.evaluate("D.todayIso()")
+
+    def type_into(g, sel, text): g.locator(sel).focus(); g.keyboard.press("Control+A"); g.keyboard.type(text) if text else g.keyboard.press("Delete")
     # On an iPhone, tapping a button leaves the cursor in the field, so the browser never says "changed".
     # A click from script behaves the same way: the field keeps the focus.
     def iphone_tap(g, sel): g.evaluate("s => document.querySelector(s).click()", sel); g.wait_for_timeout(80)
     rec = lambda g, d: g.evaluate("d => recordFor(d) || null", d)
+    item = lambda i=0: g.evaluate("i => S.draft.items[i]", i)
+    opened = lambda: g.evaluate("[...document.querySelectorAll('.lrow.open')].map((e) => e.id.slice(4))")
+    toast = lambda: g.inner_text("#toast") if g.locator("#toast.show").count() else ""
+    sheet = lambda: g.inner_text("#sheet-root") if g.locator("#sheet-root.open").count() else ""
+    save = lambda: (g.locator(".savebar .btn").click(), g.wait_for_timeout(200))
+    tick = lambda i: (g.locator(f"#row-{i} .tick").click(), g.wait_for_timeout(400))
+    minus = lambda what: g.locator(f"[data-step='{what}'][data-by='-1']")
+    plus = lambda what: g.locator(f"[data-step='{what}'][data-by='1']")
+
+    def open_row(i):
+        if opened() != [str(i)]: g.locator(f"#row-{i} .lrow-t").click(); g.wait_for_timeout(60)
+
+    def menu(what): # the ⋯ of the whole workout
+        g.locator("#log-menu").click(); g.wait_for_timeout(60); g.locator("#sheet-root").get_by_text(what, exact=True).click(); g.wait_for_timeout(200)
+
+    def ex_menu(i, what): # the ⋯ of one exercise
+        open_row(i); g.locator(f"#row-{i} .lrow-b .ib").click(); g.wait_for_timeout(60); g.locator("#sheet-root").get_by_text(what, exact=True).click(); g.wait_for_timeout(200)
+
+    def finger(g, x, y0, y1, steps=8, ms=12): # a real drag, as the browser sees a finger
+        c = g.context.new_cdp_session(g)
+        c.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y0}]})
+        for k in range(1, steps + 1): c.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y0 + (y1 - y0) * k / steps}]}); g.wait_for_timeout(ms)
+        c.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); g.wait_for_timeout(80)
+
+    # ---------- One exercise at a time ----------
+    g, t = seven()
+    ok("one exercise is open, the first", opened() == ["0"], opened())
+    seen = g.evaluate("() => { const bar = document.querySelector('.savebar').getBoundingClientRect().top; return [...document.querySelectorAll('.lrow')].filter((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= bar + 1 }).length }")
+    ok("you see where you are: five exercises or more at once", seen >= 5, seen)
+    ok("the longest day takes less than a screen and a half", g.evaluate("document.documentElement.scrollHeight") < 844 * 1.5, g.evaluate("document.documentElement.scrollHeight"))
+    ok("closed exercises say what to do", "4 × 9" in g.inner_text("#row-1") and "20 kg" in g.inner_text("#row-3"), [g.inner_text("#row-1"), g.inner_text("#row-3")])
+    if opened() == ["0"]:
+        act = lambda i=0: g.locator(f"#row-{i} .act p").inner_text()
+        sets = lambda i=0: g.locator(f"#row-{i} .set.on").count()
+        tags = lambda i=0: g.locator(f"#row-{i} .tags label").all_inner_texts()
+        y = lambda i: g.locator(f"#row-{i}").bounding_box()["y"]
+        ok("says which set you're on", "Set 1" in act() and tags() == [], act())
+        g.locator("#row-0 .set-done").click()
+        ok("one tap per set", sets() == 1 and "Set 2" in act() and item()["ok"] is False, act())
+        minus("r:0").click()
+        ok("− changes only the set you're on", item()["setReps"] == [6, 5, 6] and g.input_value("#r-0") == "5", item()["setReps"])
+        g.locator("#row-0 .set-done").click(); g.wait_for_timeout(400)
+        ok("the last set asks how it felt", "Last set" in act() and g.locator("#row-0 .set-done").count() == 0 and [x.split("\n")[0] for x in tags()] == ["Easy", "Solid", "Max"], tags())
+        top, q = y(0), g.locator("#row-0 .tags label").nth(2).bounding_box()
+        g.touchscreen.tap(q["x"] + 30, q["y"] + 20); g.touchscreen.tap(q["x"] + 30, q["y"] + 20); g.wait_for_timeout(100)
+        ok("the answer finishes the exercise", item()["ok"] and item()["tag"] == "max" and item()["setReps"] == [6, 5, 6], item())
+        ok("and the next one opens in the same place", opened() == ["1"] and abs(y(1) - top) <= 1, [opened(), top, y(1)])
+        ok("a double tap doesn't touch the next exercise", not item(1)["ok"] and sets(1) == 0, item(1))
+        ok("the finished one says what you did", "6·5·6" in g.inner_text("#row-0") and "20 kg" in g.inner_text("#row-0"), g.inner_text("#row-0"))
+        g.wait_for_timeout(400); tick(1)
+        ok("one tap on the circle: done as planned", item(1)["ok"] and item(1)["tag"] == "solid" and opened() == ["2"], [item(1), opened()])
+        tick(5); ok("ticking a closed one leaves your place alone", item(5)["ok"] and opened() == ["2"], opened())
+        ok("Save shows how far you are", "3 of 7" in g.inner_text(".savebar"), g.inner_text(".savebar"))
+        # correcting
+        for k in range(2): g.locator("#row-2 .set-done").click(); g.wait_for_timeout(50)
+        g.locator("#row-2 .set").nth(0).click(); ok("a set you tap again is open again", sets(2) == 1 and "Set 1" in act(2), act(2))
+        minus("r:2").click(); g.locator("#row-2 .set-done").click()
+        ok("fixed, and back to where you were", item(2)["setReps"] == [10, 11, 11] and sets(2) == 2 and len(tags(2)) == 3, [item(2)["setReps"], act(2)])
+        open_row(0); ok("a finished exercise opens again", opened() == ["0"] and sets(0) == 3 and g.locator("#row-0 .tags .on").inner_text().startswith("Max"), tags(0))
+        g.locator("#row-0 .set").nth(1).click(); plus("r:0").click()
+        ok("and is corrected without unticking it", item(0)["ok"] and item(0)["setReps"] == [6, 6, 6] and opened() == ["0"], item(0))
+        ok("the half-done one remembers its sets", "2 of 3 sets" in g.inner_text("#row-2"), g.inner_text("#row-2"))
+        tick(0); ok("a second tap unticks", not item(0)["ok"] and "2 of 7" in g.inner_text(".savebar"), g.inner_text(".savebar"))
+        # a row you tap stays under your finger, and opens completely
+        a = y(4); g.locator("#row-4 .lrow-t").click(); g.wait_for_timeout(60); bar = g.locator(".savebar").bounding_box()["y"]; q = g.locator("#row-4").bounding_box()
+        ok("a tapped exercise doesn't jump away", y(4) <= a + 1, (a, y(4))); ok("and is fully visible", q["y"] >= 0 and q["y"] + q["height"] <= bar + 1, (q, bar))
+        g.wait_for_timeout(400); g.locator("#row-4 .lrow-t").click(); ok("tapping it again closes it", opened() == [], opened())
+
+        # numbers without the keyboard, and with it
+        g, t = seven(); q = g.locator("#r-0").bounding_box()
+        g.touchscreen.tap(q["x"] + q["width"] / 2, q["y"] + q["height"] / 2); g.wait_for_timeout(120); g.keyboard.type("5"); iphone_tap(g, "#row-0 .set-done")
+        ok("typing replaces the number that was there", item()["setReps"] == [5, 6, 6], item()["setReps"])
+        w = float(g.input_value("#w-0")); plus("w:0").click(); ok("+ adds one step", float(g.input_value("#w-0")) == w + 2.5, g.input_value("#w-0"))
+        q = plus("w:0").bounding_box(); g.mouse.move(q["x"] + 20, q["y"] + 20); g.mouse.down(); g.wait_for_timeout(1300); g.mouse.up(); g.wait_for_timeout(80); held = float(g.input_value("#w-0"))
+        ok("holding + keeps going", held >= w + 2.5 + 15 and item()["weight"] == held, held); g.wait_for_timeout(300)
+        ok("and stops when you let go", float(g.input_value("#w-0")) == held, (held, g.input_value("#w-0")))
+        open_row(1); ok("bodyweight says so instead of 0", g.input_value("#w-1") == "" and g.get_attribute("#w-1", "placeholder") == "BW" and "0 kg" not in g.inner_text("#row-1"), g.inner_text("#row-1"))
+        plus("w:1").click(); ok("and takes extra weight", item(1)["weight"] == 2.5 and g.input_value("#w-1") == "2.5", item(1)["weight"])
+        ex_menu(1, "Add a set"); ok("a set more", len(item(1)["setReps"]) == 5 and len(item(1)["targets"]) == 5 and g.locator("#row-1 .set").count() == 5)
+        ex_menu(1, "Remove the last set"); ex_menu(1, "Remove the last set"); ok("or fewer", len(item(1)["setReps"]) == 3, item(1)["setReps"])
+
+        # the first time, there is no weight yet
+        g, t = seven(last=False)
+        g.locator("#row-0 .set-done").click(); g.wait_for_timeout(100)
+        ok("without a weight, asks for it first", sets() == 0 and "weight" in toast() and g.evaluate("document.activeElement.id") == "w-0", (sets(), toast(), g.evaluate("document.activeElement.id")))
+        g.keyboard.type("60"); iphone_tap(g, "#row-0 .set-done"); ok("and then it counts", sets() == 1 and item()["weight"] == 60, item())
+        g.wait_for_timeout(400); g.locator("#row-3 .tick").click(); g.wait_for_timeout(100)
+        ok("also with the circle of a closed one", not item(3)["ok"] and opened() == ["3"] and g.evaluate("document.activeElement.id") == "w-3", opened())
+        g.keyboard.type("0"); g.wait_for_timeout(400); iphone_tap(g, "#row-3 .tick .tap"); ok("0 is an answer too", item(3)["ok"] and item(3)["weight"] == 0, item(3))
+        tick(1); ok("bodyweight needs none", item(1)["ok"])
+        save(); g.get_by_role("button", name="I did them all").click(); g.wait_for_timeout(100)
+        ok("“I did them all” also asks for missing weights", rec(g, t) is None and opened() == ["4"], opened())
+        g, t = seven(last=False); type_into(g, "#w-0", "60"); iphone_tap(g, "#row-0 .tick .tap"); g.wait_for_timeout(400); open_row(0); type_into(g, "#w-0", ""); save(); g.get_by_role("button", name="Save what's ticked").click(); g.wait_for_timeout(100)
+        ok("a weight deleted after ticking is asked for again", rec(g, t) is None and opened() == ["0"] and "weight" in toast(), (rec(g, t), toast()))
 
     # ---------- Half-finished workouts survive ----------
     g, d, n = workout()
-    type_into(g, "#w-0", "111"); g.locator("#r-0-1").focus(); type_into(g, "#r-0-1", "1"); g.locator("#w-1").focus()
-    g.get_by_text("Previous day").click(); g.wait_for_timeout(150)
+    type_into(g, "#w-0", "111"); g.locator("#row-0 .set-done").click(); type_into(g, "#r-0", "1"); g.locator("#w-0").focus()
+    menu("Previous day")
     ok("another day opens", g.evaluate("S.draft.date") < d, g.evaluate("S.draft.date"))
     go(g, f"#/log?date={d}")
-    ok("half-finished workout survives a look at another day", [g.input_value("#w-0"), g.input_value("#r-0-1")] == ["111", "1"], [g.input_value("#w-0"), g.input_value("#r-0-1")])
+    ok("half-finished workout survives a look at another day", [g.input_value("#w-0"), g.input_value("#r-0"), sets()] == ["111", "1", 1], [g.input_value("#w-0"), g.input_value("#r-0"), sets()])
     go(g, "#/home"); g.reload(); g.wait_for_timeout(300); go(g, f"#/log?date={d}")
     ok("and survives closing the app", g.input_value("#w-0") == "111", g.input_value("#w-0"))
     g, d, n = workout()
     w0 = g.input_value("#w-0")
-    g.get_by_text("Previous day").click(); g.wait_for_timeout(150)
+    menu("Previous day")
     g.evaluate("""() => { const s = [...S.sessions].reverse().find(x => x.type === 'lift' && x.items.some(i => i.ex === S.programs[0].days[D.wd('%s')].items[0].ex));
         s.items.find(i => i.ex === S.programs[0].days[D.wd('%s')].items[0].ex).weight += 20; saveState() }""" % (d, d))
     go(g, f"#/log?date={d}")
     ok("an untouched workout still gets fresh suggestions", g.input_value("#w-0") != w0, (w0, g.input_value("#w-0")))
 
-    # ---------- Ticks ----------
-    g, d, n = workout()
-    ticks = lambda: g.locator(".tick.on").count()
-    ok("exercises start unticked", ticks() == 0, ticks())
-    ok("no effort shown as chosen before you tick", g.locator(".lrow .seg .on").count() == 0)
-    g.locator("#row-0 .tick").click()
-    ok("one tap ticks an exercise", ticks() == 1 and g.evaluate("S.draft.items[0].ok") is True)
-    ok("a ticked exercise counts as Solid", g.locator("#row-0 .seg .on").all_inner_texts() == ["Solid"], g.locator("#row-0 .seg .on").all_inner_texts())
-    ok("ticking keeps the reps", g.evaluate("S.draft.items[0].setReps.join() === S.draft.items[0].targets.join()"))
-    g.locator("#row-1 .seg button").nth(0).click()
-    ok("saying how the last set felt ticks it too", ticks() == 2 and g.evaluate("S.draft.items[1].tag") == "easy")
-    ok("tapping an effort keeps the focus on it", g.evaluate("document.activeElement.innerText") == "Easy", g.evaluate("document.activeElement.tagName"))
-    ok("Save shows how far you are", f"2 of {n}" in g.inner_text(".savebar"), g.locator(".savebar").count() and g.inner_text(".savebar"))
-    g.locator("#row-0 .tick").click()
-    ok("a second tap unticks", ticks() == 1 and f"1 of {n}" in g.inner_text(".savebar"))
+    # ---------- Coming back to a workout ----------
+    g, t = seven(); tick(0); tick(1); open_row(4); minus("r:4").click(); g.wait_for_timeout(60)
+    go(g, "#/home"); hero = g.inner_text(".hero")
+    ok("home offers to continue", "Continue" in hero and "2 of 7" in hero and "Start" not in hero, hero)
+    ok("and what's left shows its weight, as before starting", "20 kg" in hero and "×" not in hero, hero)
+    g.goto(URL); g.wait_for_timeout(400)
+    ok("closed by iOS mid-workout: opens where you left it", f"#/log?date={t}" in g.evaluate("location.hash") and opened() == ["4"] and g.input_value("#r-4") == "8", (g.evaluate("location.hash"), opened()))
+    q = g.locator("#row-4").bounding_box(); ok("with that exercise in view", q["y"] >= 0 and q["y"] + q["height"] <= g.locator(".savebar").bounding_box()["y"] + 1, q)
+    g.go_back(); g.wait_for_timeout(200); ok("and home is one step back", g.evaluate("location.hash") == "#/home", g.evaluate("location.hash"))
+    g.evaluate("S.draft.at -= 5 * 3600e3; saveState()"); g.goto("about:blank"); g.goto(URL); g.wait_for_timeout(400)
+    ok("hours later it opens on home", g.locator(".hero").count() == 1 and "Continue" in g.inner_text(".hero"), g.evaluate("location.hash"))
+    g, t = seven(); g.goto("about:blank"); g.goto(URL); g.wait_for_timeout(400); ok("a workout you only looked at doesn't", g.locator(".hero").count() == 1 and "Start session" in g.inner_text(".hero"))
 
     # ---------- Saving with exercises left unticked ----------
-    save = lambda: (g.locator(".savebar .btn").click(), g.wait_for_timeout(150))
-    sheet = lambda: g.inner_text("#sheet-root") if g.locator("#sheet-root.open").count() else ""
-    save()
+    g, d, n = workout()
+    ok("exercises start unticked", g.locator(".tick.on").count() == 0)
+    g.locator("#row-1 .lrow-t").click(); g.wait_for_timeout(400)  # a second tap on the same spot within 0.35 s is ignored on purpose
+    for k in range(len(item(1)["setReps"]) - 1): g.locator("#row-1 .set-done").click(); g.wait_for_timeout(30)
+    g.wait_for_timeout(400); g.locator("#row-1 .tags label").nth(0).click(); g.wait_for_timeout(100); save()
     ok("asks before saving a partly ticked workout", rec(g, d) is None and f"{n - 1} exercises aren't ticked" in sheet(), sheet())
-    g.get_by_text("Keep going").click()
+    g.get_by_text("Keep going").click(); g.wait_for_timeout(50)
     ok("Keep going saves nothing", rec(g, d) is None and sheet() == "")
-    save(); g.get_by_role("button", name="Save the 1 ticked").click(); g.wait_for_timeout(200)
+    save(); g.get_by_role("button", name="Save what's ticked").click(); g.wait_for_timeout(200)
     r = rec(g, d)
     ok("saves only what you ticked", r and len(r["items"]) == 1 and r["items"][0]["tag"] == "easy", r)
-    ok("ticks aren't stored in the log", r and "ok" not in r["items"][0])
+    ok("ticks aren't stored in the log", r and not {"ok", "sd", "cur"} & set(r["items"][0]), r and r["items"][0].keys())
+    g, t = seven()
+    for k in range(2): g.locator("#row-0 .set-done").click(); g.wait_for_timeout(30)
+    minus("r:0").click(); tick(1); save()
+    ok("an exercise left halfway is mentioned", "2 of 3 sets" in sheet(), sheet())
+    g.get_by_role("button", name="Save what's ticked").click(); g.wait_for_timeout(200); r = rec(g, t)
+    ok("and the sets you did are saved", [i["setReps"] for i in r["items"]] == [[6, 6], [9, 9, 9, 9]] and r["items"][0]["sets"] == 2 and len(r["items"][0]["targets"]) == 2, r["items"])
     g, d, n = workout(); save()
     ok("an untouched workout isn't saved by one tap", rec(g, d) is None and "Nothing is ticked yet" in sheet(), sheet())
     g.get_by_role("button", name=f"Yes, save all {n}").click(); g.wait_for_timeout(200)
     ok("but you can still say you did it all", len(rec(g, d)["items"]) == n)
-    go(g, f"#/log?date={d}")
-    ok("editing a saved log: already ticked", g.locator(".tick.on").count() == n)
-    type_into(g, "#w-0", "77.5"); save()
+    go(g, f"#/history?date={d}"); names = g.evaluate("[...document.querySelectorAll('.hist .hn b')].every((e) => e.scrollWidth <= e.clientWidth + 1)"); ok("a past workout shows whole names, and only says how it felt when it wasn't Solid", names and "olid" not in g.inner_text(".hist"), g.inner_text(".hist")[:200])
+    g.get_by_text("Edit this log").click(); g.wait_for_timeout(150)
+    ok("editing a saved log: all ticked, all closed", g.locator(".tick.on").count() == n and opened() == [], opened())
+    open_row(0); type_into(g, "#w-0", "77.5"); save()
     ok("editing saves without questions", rec(g, d)["items"][0]["weight"] == 77.5 and len(rec(g, d)["items"]) == n)
-    g, d, n = workout()
-    for i in range(n): g.locator(f"#row-{i} .tick").click()
-    save()
-    ok("everything ticked: saves straight away", len(rec(g, d)["items"]) == n and g.evaluate("location.hash") == "#/home")
+    ok("and goes back to that workout", g.evaluate("location.hash") == f"#/history?date={d}", g.evaluate("location.hash"))
+    g, t = seven()
+    for i in range(7): tick(i)
+    ok("everything ticked: nothing left open", opened() == [] and "Save session" in g.inner_text(".savebar"), g.inner_text(".savebar"))
+    save(); ok("everything ticked: saves straight away", len(rec(g, t)["items"]) == 7 and g.evaluate("location.hash") == "#/home")
+    hero = g.inner_text(".hero")
+    ok("home says it's done, and what's next", "Done today" in hero and "Full Body A" in hero and "7 exercises" in hero and g.locator(".hero .btn.primary").count() == 0, hero)
     g, d, n = workout()
     g.evaluate("S.draft.items.forEach(i => delete i.ok); delete S.draft.touched; S.draft.items[0].weight = 99; writeState()"); g.reload(); g.wait_for_timeout(300)
     ok("a workout begun in v1.4 opens unticked with its numbers", g.locator(".tick.on").count() == 0 and g.input_value("#w-0") == "99")
 
+    # ---------- Undo ----------
+    g, t = seven(); type_into(g, "#w-0", "33"); g.locator("#row-0 .set-done").click(); ex_menu(0, "Remove from today")
+    ok("removed from today", len(g.evaluate("S.draft.items")) == 6 and "Squats" in toast(), toast())
+    g.locator("#toast button").click(); g.wait_for_timeout(100)
+    ok("undo puts it back as it was", len(g.evaluate("S.draft.items")) == 7 and item(0)["ex"] == "squats" and item(0)["weight"] == 33 and sets() == 1 and opened() == ["0"], item(0))
+    pid = "m"; go(g, f"#/day?id={pid}&d={g.evaluate('D.wd(D.todayIso())')}"); g.locator("#item-2 .lrow-t").click(); g.wait_for_timeout(60); g.locator("#item-2").get_by_text("Remove").click(); g.wait_for_timeout(80)
+    ok("removed from the program", g.evaluate("S.programs[0].days[D.wd(D.todayIso())].items.length") == 6)
+    g.locator("#toast button").click(); g.wait_for_timeout(100); ok("undo there too", [i["ex"] for i in g.evaluate("S.programs[0].days[D.wd(D.todayIso())].items")] == [x[0] for x in SEVEN])
+    # changing the plan: one line per exercise, and numbers without the keyboard
+    plan = lambda i: g.evaluate("i => S.programs[0].days[D.wd(D.todayIso())].items[i]", i); now = lambda: [e[5:] for e in g.evaluate("[...document.querySelectorAll('.lrow.open')].map((e) => e.id)")]
+    go(g, "#/home"); go(g, f"#/day?id={pid}&d={g.evaluate('D.wd(D.todayIso())')}")
+    ok("a day of the program is a list you can read", now() == [] and "3 × 5–8" in g.inner_text("#item-0") and g.evaluate("document.documentElement.scrollHeight") < 844 * 1.2, (now(), g.inner_text("#item-0"), g.evaluate("document.documentElement.scrollHeight")))
+    g.locator("#item-1 .lrow-t").click(); g.wait_for_timeout(60); plus("p:sets").click(); minus("p:min").click(); plus("p:reps").click()
+    ok("sets and reps with − and +", [plan(1)[k] for k in ("sets", "min", "reps")] == [5, 7, 13] and "5 × 7–13" in g.inner_text("#item-1") and now() == ["1"], plan(1))
+    type_into(g, "#p-min", "15"); iphone_tap(g, "#item-1 [aria-label='Move down']")
+    ok("the range stays a range, also when typed", plan(2)["min"] == 15 and plan(2)["reps"] == 15, plan(2))
+    ok("moved down, still open", plan(2)["ex"] == "pullups" and plan(1)["ex"] == "dips" and now() == ["2"], [plan(1)["ex"], plan(2)["ex"], now()])
+    q = plus("p:sets").bounding_box(); g.mouse.move(q["x"] + 20, q["y"] + 20); g.mouse.down(); g.wait_for_timeout(1500); g.mouse.up(); g.wait_for_timeout(60); ok("holding stops at ten sets, and is saved", plan(2)["sets"] == 10 and g.evaluate("JSON.parse(localStorage.gt_state_v3).programs[0].days[D.wd(D.todayIso())].items[2].sets") == 10, plan(2))
+    g.locator("#item-2").get_by_text("Swap").click(); g.wait_for_timeout(100); g.fill("#libq", "chin"); g.locator("#libres .res").first.click(); g.wait_for_timeout(300)
+    ok("swapped in its place, with its sets and reps", plan(2)["ex"] != "pullups" and plan(2)["sets"] == 10 and plan(2)["min"] == 15 and len(g.evaluate("S.programs[0].days[D.wd(D.todayIso())].items")) == 7, plan(2))
+    go(g, "#/fuel"); g.get_by_text("+500").click(); g.wait_for_timeout(80); g.get_by_text("+250").click(); g.wait_for_timeout(80); g.locator("#toast button").click(); g.wait_for_timeout(80)
+    ok("undo a quick add", g.evaluate("S.food[D.todayIso()].kcal") == 500 and "500" in g.inner_text(".kcal .big-n"), g.evaluate("S.food"))
+
     # ---------- Mark as missed ----------
     g, d, n = workout()
-    type_into(g, "#w-0", "111"); g.locator("#row-0 .tick").click()
-    g.get_by_role("button", name="Mark as missed").click(); g.wait_for_timeout(200)
+    type_into(g, "#w-0", "111"); g.locator("#row-0 .set-done").click()
+    menu("Mark as missed")
     ok("marked as missed", rec(g, d)["type"] == "missed")
     g.locator("#toast button").click(); g.wait_for_timeout(200)
-    ok("undo brings the workout back", rec(g, d) is None and d in g.evaluate("location.hash") and g.input_value("#w-0") == "111" and g.locator(".tick.on").count() == 1, g.evaluate("location.hash"))
-    for i in range(n):
-        if "on" not in g.locator(f"#row-{i} .tick").get_attribute("class"): g.locator(f"#row-{i} .tick").click()
-    save(); go(g, f"#/log?date={d}")
-    ok("a saved workout can't be marked as missed", g.get_by_role("button", name="Mark as missed").count() == 0 and g.get_by_text("Delete this log").count() == 1)
+    ok("undo brings the workout back", rec(g, d) is None and d in g.evaluate("location.hash") and g.input_value("#w-0") == "111" and sets() == 1, g.evaluate("location.hash"))
+    for i in range(n): tick(i)
+    save(); go(g, f"#/log?date={d}"); g.locator("#log-menu").click(); g.wait_for_timeout(60)
+    ok("a saved workout can't be marked as missed", "Mark as missed" not in sheet() and "Delete this log" in sheet(), sheet())
+    g, t = seven(); g.evaluate("() => { const p = S.programs[0], t = D.todayIso(), y = D.addIso(t, -1); p.days[D.wd(y)] = { ...p.days[D.wd(t)], label: 'Yesterday' }; p.start = y; S.sessions = []; saveState(); location.hash = '#/home' }"); g.wait_for_timeout(200)
+    hero, over = g.inner_text(".hero"), g.inner_text(".over") if g.locator(".over").count() else ""
+    ok("today comes first, even with yesterday unlogged", "Today" in hero and "Full Body A" in hero and "Yesterday" not in hero, hero)
+    ok("and yesterday's is offered next to it", "yesterday" in over.lower() and "Log it" in over, over)
+    if over:
+        g.locator(".over").get_by_text("Log it").click(); g.wait_for_timeout(200); ok("it opens on its own day", g.evaluate("location.hash") == f"#/log?date={g.evaluate('D.addIso(D.todayIso(), -1)')}", g.evaluate("location.hash")); g.go_back(); g.wait_for_timeout(200)
+        g.locator(".over").get_by_text("Skipped").click(); g.wait_for_timeout(200)
+        ok("skipping it takes one tap and stays on home", g.evaluate("location.hash") == "#/home" and g.locator(".over").count() == 0 and g.evaluate("S.sessions.map((s) => s.type).join()") == "missed", g.evaluate("S.sessions"))
+        g.locator("#toast button").click(); g.wait_for_timeout(200); ok("with undo", g.evaluate("S.sessions.length") == 0 and g.locator(".over").count() == 1)
+    g.evaluate("() => { S.programs[0].days[D.wd(D.todayIso())] = { type: 'rest', label: 'Rest', items: [] }; saveState(); render() }"); g.wait_for_timeout(100)
+    ok("on a rest day, yesterday's is the main thing", "Yesterday, still to do" in g.inner_text(".hero") and g.locator(".hero").get_by_text("I skipped it").count() == 1, g.inner_text(".hero"))
 
     # ---------- Typed numbers count even with the keyboard open ----------
     g, d, n = workout()
-    type_into(g, "#r-0-1", "1"); iphone_tap(g, "#row-0 .seg button:nth-child(3)")
-    ok("typed reps survive tapping an effort", g.input_value("#r-0-1") == "1" and g.evaluate("S.draft.items[0].setReps[1]") == 1 and g.evaluate("S.draft.items[0].tag") == "max", g.input_value("#r-0-1"))
-    type_into(g, "#w-1", "10"); iphone_tap(g, "#row-1 .sb:last-child")
+    type_into(g, "#r-0", "1"); iphone_tap(g, "#row-0 .tick .tap")
+    ok("typed reps survive ticking", g.evaluate("S.draft.items[0].setReps[0]") == 1 and item(0)["ok"], item(0)["setReps"])
+    g.wait_for_timeout(400); type_into(g, "#w-1", "10"); iphone_tap(g, "#row-1 [data-step='w:1'][data-by='1']")
     step = g.evaluate("stepFor(S.draft.items[1].ex)")
     ok("typed weight survives tapping +", float(g.input_value("#w-1")) == 10 + step, g.input_value("#w-1"))
-    type_into(g, "#sets-2", "4"); iphone_tap(g, "#row-2 .tick")
-    ok("typed number of sets survives ticking", g.evaluate("[S.draft.items[2].setReps.length, S.draft.items[2].ok]") == [4, True], g.evaluate("[S.draft.items[2].setReps.length, S.draft.items[2].ok]"))
+    type_into(g, "#w-1", "55"); iphone_tap(g, "#row-2 .lrow-t"); ok("and opening another exercise", item(1)["weight"] == 55 and opened() == ["2"], item(1)["weight"])
     type_into(g, "#w-2", "55"); go(g, "#/home"); go(g, f"#/log?date={d}")
     ok("typed weight survives swiping back", g.input_value("#w-2") == "55", g.input_value("#w-2"))
+    type_into(g, "#w-2", "61.25"); iphone_tap(g, "#row-1 .lrow-t"); ok("quarter kilos aren't rounded away", "61.25 kg" in g.inner_text("#row-2"), g.inner_text("#row-2"))
     g.locator("text=Add exercise").click(); g.wait_for_timeout(150); type_into(g, "#libq", "curl"); iphone_tap(g, "#libres .res:not(.added)")
     ok("the search field keeps the cursor after adding", g.evaluate("document.activeElement.id") == "libq")
+
+    # ---------- Getting around ----------
+    g = phone(); g.evaluate("A.loadDemo()"); go(g, "#/library"); g.evaluate("window.scrollTo(0, 1800)"); g.wait_for_timeout(80); g.locator(".lrow-link").nth(30).click(); g.wait_for_timeout(200)
+    ok("a page opens at the top", g.evaluate("scrollY") == 0); g.go_back(); g.wait_for_timeout(200)
+    ok("going back keeps your place", abs(g.evaluate("scrollY") - 1800) < 3, g.evaluate("scrollY"))
+    g.locator(".lrow-link").nth(30).click(); g.wait_for_timeout(200); g.locator("a.back").click(); g.wait_for_timeout(250)
+    ok("also with the arrow at the top", abs(g.evaluate("scrollY") - 1800) < 3 and g.evaluate("location.hash") == "#/library", (g.evaluate("scrollY"), g.evaluate("location.hash")))
+    go(g, "#/home"); go(g, "#/progress")
+    for r in ("3M", "6M", "1Y"): g.locator("main .chips").get_by_text(r, exact=True).click(); g.wait_for_timeout(60)
+    ok("the range changes", "range=1y" in g.evaluate("location.hash") and g.locator("main .chips .on").inner_text() == "1Y")
+    g.go_back(); g.wait_for_timeout(200); ok("one swipe back leaves the page, whatever you filtered", g.evaluate("location.hash") == "#/home", g.evaluate("location.hash"))
+    ex = g.evaluate("S.programs[0].days.find((d) => d.items?.length).items[0].ex"); go(g, f"#/exercise?id={ex}"); g.evaluate("window.scrollTo(0, 180)"); g.wait_for_timeout(50); y0 = g.evaluate("scrollY")
+    g.locator("main .chips").get_by_text("All", exact=True).click(); g.wait_for_timeout(100); ok("changing a chart doesn't move the page", abs(g.evaluate("scrollY") - y0) < 3, (y0, g.evaluate("scrollY")))
+    go(g, "#/library?g=Core"); q = g.locator(".chips .on").bounding_box(); ok("the chosen group is in view", 0 <= q["x"] and q["x"] + q["width"] <= 390, q)
+    go(g, "#/progress"); g.evaluate("window.scrollTo(0, 900)"); g.wait_for_timeout(60); g.locator("#nav a.on").click(); g.wait_for_timeout(700); ok("tapping the tab you're on goes to the top", g.evaluate("scrollY") == 0, g.evaluate("scrollY"))
+    t0 = g.evaluate("performance.now()"); g.reload(wait_until="commit"); g.wait_for_selector("#nav a"); g.wait_for_timeout(60)
+    ok("no logo in the way when it opens", g.evaluate("(() => { const s = document.getElementById('splash'); return !s || getComputedStyle(s).pointerEvents === 'none' })()"))
+
+    # panels
+    g, d, n = workout(); ex = lambda: (open_row(0), g.locator("#row-0 .lrow-b .ib").click(), g.wait_for_timeout(450), g.locator(".sheet").bounding_box())
+    q = ex()[-1]; finger(g, 195, q["y"] + 10, q["y"] + 40); g.wait_for_timeout(350); ok("a short pull lets the panel go back", sheet() != "" and abs(g.locator(".sheet").bounding_box()["y"] - q["y"]) < 2, g.locator(".sheet").count())
+    finger(g, 195, q["y"] + 10, q["y"] + 200); ok("pulling a panel down closes it", sheet() == "", sheet()); g.wait_for_timeout(300); ok("and it leaves nothing behind", g.locator(".sheet").count() == 0 and not g.evaluate("document.body.classList.contains('sheet-open')"))
+    q = ex()[-1]; finger(g, 195, q["y"] + 60, q["y"] + 130, steps=3, ms=8); ok("a quick flick is enough", sheet() == "", sheet())
+    g.wait_for_timeout(300); g.locator("text=Add exercise").click(); g.wait_for_timeout(450); g.evaluate("document.querySelector('.sheet-list').scrollTop = 400"); finger(g, 195, 500, 700)
+    ok("scrolling a list doesn't close its panel", sheet() != "")
+    q = g.locator(".sheet").bounding_box(); finger(g, 120, q["y"] + 20, q["y"] + 260); ok("pulling its title does", sheet() == "", sheet())
+
+    # on an iPhone, in a Safari tab
+    IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3.1 Mobile/15E148 Safari/604.1"
+    def iphone(installed):
+        c = browser.new_context(viewport={"width": 390, "height": 664}, is_mobile=True, has_touch=True, service_workers="block", user_agent=IPHONE); c.route("https://*.supabase.co/**", lambda r: r.abort())
+        c.add_init_script(f"Object.defineProperty(navigator, 'standalone', {{ value: {str(installed).lower()} }})"); g = c.new_page(); g.set_default_timeout(4000); g.goto(URL); g.wait_for_timeout(300); g.evaluate("A.loadDemo()"); g.wait_for_timeout(150); return g
+    g = iphone(False); ok("in a Safari tab: says how to install it", "Add to Home Screen" in g.inner_text("main"), g.inner_text("main")[:200])
+    if g.locator(".install").count(): g.locator(".install .ib").click()
+    g.reload(); g.wait_for_timeout(300); ok("dismissed once, gone for good", "Add to Home Screen" not in g.inner_text("main"))
+    g = iphone(True); ok("installed: never", "Add to Home Screen" not in g.inner_text("main"))
 
     # ---------- Search ----------
     g, d, n = workout(); g.locator("text=Add exercise").click(); g.wait_for_timeout(150)
@@ -173,6 +364,29 @@ with sync_playwright() as p:
         g.wait_for_timeout(150)
         return g, g.evaluate("D.todayIso()")
     BOTH = "{ type: 'lift', label: 'Run + Arms', sport: { ex: 'run', km: 5 }, items: [{ ex: 'hammer-curls', sets: 3, min: 10, reps: 15 }, { ex: 'skull-crushers', sets: 3, min: 10, reps: 15 }] }"
+
+    # ---------- The first days, with nothing logged ----------
+    PADEL = "{ type: 'cardio', label: 'Padel', items: [], cardio: { ex: 'padel', min: 90 } }"
+    g, t = week(PADEL, "{ type: 'rest', label: 'Rest', items: [] }"); home = g.inner_text("main")
+    ok("home has no empty charts", g.locator("main .tile.hero").count() == 1 and "Weekly volume" not in home, home[:400])
+    ok("a sport isn't named twice", "90 min" in g.inner_text(".hero") and g.inner_text(".hero").count("Padel") == 1, g.inner_text(".hero"))
+    go(g, "#/plan"); ok("nor in the plan", "Today, 90 min" in g.inner_text("main") and g.inner_text("main").count("Padel") == 1, g.inner_text("main")[:300])
+    go(g, "#/progress"); prog = g.inner_text("main"); ok("progress says what will be there, and nothing else", "first session" in prog and "—" not in prog and not g.locator("main svg.chart, main .heat, main .chip").count() and g.locator("main .btn").count() == 1, prog[:300])
+    g.locator("main .btn").click(); g.wait_for_timeout(100); ok("and takes you there", g.evaluate("location.hash") == f"#/log?date={t}", g.evaluate("location.hash"))
+    g.locator(".savebar .btn").click(); g.wait_for_timeout(150); go(g, "#/progress"); prog = g.inner_text("main")
+    ok("with only sports logged: charts for those, no empty ones for lifting", "Consistency" in prog and "Volume lifted" not in prog and "—" not in prog, prog[:500])
+
+    g, t = seven(last=False); hero = g.evaluate("location.hash = '#/home'") and g.wait_for_timeout(150) or g.inner_text(".hero")
+    ok("before the first time it lists sets and reps, not a mix", "4 × 8" in hero and "BW" not in hero, hero)
+    go(g, f"#/log?date={t}"); head = g.evaluate("(() => { const a = document.querySelector('#row-0 .lrow-t b').getBoundingClientRect(), c = document.querySelector('#row-0 .tick').getBoundingClientRect(); return Math.abs(a.top + a.height / 2 - c.top - c.height / 2) })()")
+    ok("a name without a second line is level with its circle", head < 3, head)
+    tap = lambda s: (g.locator(s).click(), g.wait_for_timeout(120)); tap("#row-0 .set-done"); asked = toast(); g.keyboard.type("90"); g.wait_for_timeout(60)
+    ok("asking for the weight goes away as you type it", "weight" in asked and toast() == "", (asked, toast()))
+    tap("#row-0 .set-done"); ok("and the set counts", item()["sd"][0] and item()["weight"] == 90, item())
+    go(g, "#/exercise?id=ohp-db"); ex = g.inner_text("main"); ok("an exercise you never did has no empty chart", "First time" in ex and "—" not in ex and not g.locator("main .chip").count(), ex)
+    g.evaluate("() => { const p = S.programs[0], t = D.todayIso(), w = D.addIso(t, -2); p.days[D.wd(w)] = { ...p.days[D.wd(t)], label: 'Upper' }; p.start = w; S.draft = null; S.drafts = {}; saveState(); location.hash = '#/home'; render() }"); g.wait_for_timeout(100)
+    today = g.inner_text(".hero-title"); go(g, "#/progress"); ok("progress offers the same session as home", g.inner_text("main .btn") == f"Log {today}" == "Log Full Body A", (g.inner_text("main .btn"), today)); go(g, "#/home")
+    if g.locator(".over").count(): ok("an earlier session takes one line", g.evaluate("(() => { const e = document.querySelector('.over small'); return e.getClientRects().length === 1 && e.offsetHeight < 24 })()"), g.inner_text(".over"))
 
     # the program editor
     g = phone(); g.evaluate("A.startMine()"); g.evaluate("A.createProgram('blank', D.nextMonday(D.todayIso()))"); g.wait_for_timeout(150)
@@ -203,7 +417,7 @@ with sync_playwright() as p:
     g.fill("#exname", "Surf"); g.get_by_role("button", name="Create sport").click(); g.wait_for_timeout(150)
     ok("new sport is created and chosen", day(2)["cardio"]["ex"] == "c-surf" and day(2)["label"] == "Surf" and g.evaluate("S.library['c-surf'].type + S.library['c-surf'].by") == "cardiotime", day(2))
     go(g, f"#/program?id={pid}"); txt = g.locator(".drows").inner_text()
-    ok("the week shows what each day has", "Tennis, 75 min + 1 exercise" in txt and "Surf, 60 min" in txt, txt)
+    ok("the week shows what each day has", "Tennis, 75 min + 1 exercise" in txt and re.search(r"Surf\s+60 min", txt), txt)
     go(g, "#/library?g=Cardio"); ok("the library calls them sports", "Sports" in g.inner_text("main") and "Padel" in g.inner_text("main") and "Cardio" not in g.inner_text("main"))
     g.get_by_role("button", name="New").first.click(); g.wait_for_timeout(100); g.locator("#ext").get_by_text("Sport").click()
     ok("choosing Sport as the type swaps the questions", g.locator("#exg").is_hidden() and g.locator("#exi").is_hidden() and g.locator("#exby").is_visible())
@@ -215,32 +429,36 @@ with sync_playwright() as p:
     hero = g.inner_text(".hero"); ok("home shows the run and the lifts", "Run" in hero and "5 km" in hero and "Hammer Curls" in hero and "2 exercises" in hero, hero)
     go(g, f"#/log?date={t}")
     ok("the workout has the run and both lifts", g.locator(".lrow").count() == 3 and "0 of 3" in g.inner_text(".savebar"), g.locator(".savebar").inner_text())
-    type_into(g, "#sp-min", "29"); iphone_tap(g, "#row-s .tick")
-    ok("typed time survives ticking the run", g.input_value("#sp-min") == "29" and g.evaluate("[S.draft.cardio.min, S.draft.cardio.ok].join()") == "29,true" and "1 of 3" in g.inner_text(".savebar"), g.inner_text(".savebar"))
+    ok("the run comes first", opened() == ["s"], opened())
+    type_into(g, "#sp-min", "29"); iphone_tap(g, "[data-step='km'][data-by='1']"); iphone_tap(g, "[data-step='km'][data-by='-1']")
     ok("shows the pace", "5:48 per km" in g.inner_text("#row-s"), g.inner_text("#row-s"))
+    type_into(g, "#sp-min", "29"); iphone_tap(g, "#row-s .tick .tap")
+    ok("typed time survives ticking the run", g.evaluate("[S.draft.cardio.min, S.draft.cardio.ok].join()") == "29,true" and "1 of 3" in g.inner_text(".savebar"), g.inner_text(".savebar"))
+    ok("and says what you ran", "5 km in 29 min" in g.inner_text("#row-s") and opened() == ["0"], g.inner_text("#row-s"))
     save()
     ok("asks about the lifts", "2 exercises aren't ticked" in sheet() and "Hammer Curls" in sheet(), sheet())
-    g.get_by_role("button", name="Save the 1 ticked").click(); g.wait_for_timeout(200); r = rec(g, t)
+    g.get_by_role("button", name="Save what's ticked").click(); g.wait_for_timeout(200); r = rec(g, t)
     ok("only the run is saved", r["type"] == "cardio" and r["cardio"]["km"] == 5 and r["cardio"]["min"] == 29 and "ok" not in r["cardio"], r)
-    go(g, f"#/log?date={t}")
-    ok("later the same day: the run is ticked, the lifts are waiting", g.locator("#row-s .tick.on").count() == 1 and g.locator(".tick.on").count() == 1 and g.locator(".lrow").count() == 3, g.locator(".tick.on").count())
-    for i in (0, 1): type_into(g, f"#w-{i}", "12.5"); g.locator(f"#row-{i} .tick").click()
+    hero = g.inner_text(".hero"); ok("home says what's left of the day", "Half done" in hero and "Log the lifting" in hero, hero)
+    g.locator(".hero .btn").click(); g.wait_for_timeout(200)
+    ok("later the same day: the run is ticked, the lifts are waiting", g.locator("#row-s .tick.on").count() == 1 and g.locator(".tick.on").count() == 1 and g.locator(".lrow").count() == 3 and opened() == ["0"], (g.locator(".tick.on").count(), opened()))
+    for i in (0, 1): open_row(i); type_into(g, f"#w-{i}", "12.5"); g.wait_for_timeout(350); tick(i)
     save(); r = rec(g, t)
     ok("one log with everything", r["type"] == "lift" and [i["weight"] for i in r["items"]] == [12.5, 12.5] and r["cardio"]["min"] == 29 and g.evaluate("S.sessions.length") == 1, r)
     go(g, f"#/history?date={t}"); txt = g.inner_text("main"); ok("history shows the run and the lifts", "5 km" in txt and "29 min" in txt and "Hammer Curls" in txt, txt)
     go(g, "#/history"); txt = g.inner_text("main"); ok("and sums them up in the list", "2 exercises" in txt and "5 km in 29 min" in txt, txt)
-    go(g, f"#/log?date={t}"); g.locator("#row-s .tick").click(); save(); g.get_by_role("button", name="Save the 2 ticked").click(); g.wait_for_timeout(200)
+    go(g, f"#/log?date={t}"); tick("s"); save(); g.get_by_role("button", name="Save what's ticked").click(); g.wait_for_timeout(200)
     ok("the run can be taken out of the log", "cardio" not in rec(g, t) and len(rec(g, t)["items"]) == 2, rec(g, t))
-    g, t = week(BOTH); go(g, f"#/log?date={t}"); type_into(g, "#sp-km", "7"); g.locator("#row-s .tick").click(); go(g, "#/home"); g.reload(); g.wait_for_timeout(300); go(g, f"#/log?date={t}")
-    ok("a half-finished run survives closing the app", g.input_value("#sp-km") == "7" and g.locator("#row-s .tick.on").count() == 1)
+    g, t = week(BOTH); go(g, f"#/log?date={t}"); type_into(g, "#sp-km", "7"); g.locator("#row-s .set-done").click(); go(g, "#/home"); g.reload(); g.wait_for_timeout(300); go(g, f"#/log?date={t}")
+    ok("a half-finished run survives closing the app", "7 km" in g.inner_text("#row-s") and g.locator("#row-s .tick.on").count() == 1, g.inner_text("#row-s"))
     g, t = week("{ type: 'lift', label: 'Arms', cardio: { ex: 'run', km: 5 }, items: [{ ex: 'hammer-curls', sets: 3, min: 10, reps: 15 }] }"); go(g, f"#/log?date={t}")
     ok("a lift day that was once a run stays a lift day", g.locator("#row-s").count() == 0 and "0 of 1" in g.inner_text(".savebar"))
 
     # sports measured by time
     g, t = week("{ type: 'cardio', label: 'Padel', items: [], cardio: { ex: 'padel', min: 90 } }")
-    ok("home shows the minutes", "Padel, 90 min" in g.inner_text(".hero") and "km" not in g.inner_text(".hero"), g.inner_text(".hero"))
+    ok("home shows the minutes", re.search(r"Padel\s+90 min", g.inner_text(".hero")) and "km" not in g.inner_text(".hero"), g.inner_text(".hero"))
     go(g, f"#/log?date={t}"); txt = g.inner_text("main")
-    ok("padel asks for time, not distance", "Distance" not in txt and "per km" not in txt and g.get_by_label("Time in minutes").input_value() == "90", txt)
+    ok("padel asks for time, not distance", "Distance" not in txt and "per km" not in txt and g.input_value("#sp-min") == "90", txt)
     save(); r = rec(g, t); ok("padel is saved with its time", r["type"] == "cardio" and r["cardio"]["ex"] == "padel" and r["cardio"]["min"] == 90, r)
     go(g, "#/history"); txt = g.inner_text("main"); ok("history shows minutes only", "90 min" in txt and "km" not in txt, txt)
     go(g, f"#/history?date={t}"); ok("also inside", "km" not in g.inner_text("main") and "90 min" in g.inner_text("main"), g.inner_text("main"))
@@ -290,31 +508,45 @@ with sync_playwright() as p:
     ok("but never over what you typed", g.input_value("#sp-min") == "31" and "Skull Crushers" in g.inner_text("main"), g.inner_text("main")[:200])
 
     # ---------- Reach and touch ----------
-    SMALL = """() => { const out = {}; document.querySelectorAll('button:not(:disabled), .chip, .seg > a, .avatar, .btn').forEach((e) => {
+    SMALL = """() => { const out = {}; document.querySelectorAll('button:not(:disabled), .chip, .seg > a, .avatar, .btn, .tick, .act label, .next-up').forEach((e) => {
                     if (!e.offsetParent || e.closest('#toast')) return; e.scrollIntoView({ block: 'center', inline: 'center' });
                     const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
                     const hit = (a, b) => { const t = document.elementFromPoint(a, b); return t && (t === e || e.contains(t)); };
                     if (!hit(x, y - 21.5) || !hit(x, y + 21.5) || r.width < 43.5) out[e.className || e.innerText] = Math.round(r.width) + 'x' + Math.round(r.height); }); return out }"""
+    # Words written over two lines, like "Serie-s". Long names may, but nothing in the examples is that long
+    SPLIT = """() => { const out = [], w = document.createTreeWalker(document.querySelector('#app'), NodeFilter.SHOW_TEXT); let n;
+                    while ((n = w.nextNode())) { if (!n.parentElement.getClientRects().length) continue;
+                      for (const m of n.data.matchAll(/[^\\s·×–\\-\\/+,.%]{2,}/g)) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+                        if (new Set([...r.getClientRects()].filter((q) => q.width).map((q) => Math.round(q.top))).size > 1) out.push(m[0]); } } return out }"""
     for look in ["glow", "mono", "bento"]:
         for width in [390, 320]:
+            split = []
             g, d, n = workout(width); g.evaluate("k => A.setting('theme', k)", look); g.wait_for_timeout(150)
             box = g.locator(".savebar .btn").bounding_box()
             ok(f"{look} {width}: Save is on screen without scrolling", box and box["y"] + box["height"] <= 844, box)
             g.evaluate("window.scrollTo(0, document.body.scrollHeight)"); g.wait_for_timeout(100)
-            last = g.locator(".log-actions").bounding_box(); bar = g.locator(".savebar").bounding_box()
+            last = g.locator(".add-row").bounding_box(); bar = g.locator(".savebar").bounding_box()
             ok(f"{look} {width}: Save covers nothing at the end", last["y"] + last["height"] <= bar["y"], (last, bar))
             for h in [f"#/log?date={d}", "#/home", "#/fuel", "#/progress", "#/plan", "#/library", "#/me", f"#/day?id={g.evaluate('S.programs[0].id')}&d=0"]:
                 go(g, h)
-                small = g.evaluate(SMALL)
+                small = g.evaluate(SMALL); split += [(h, x) for x in g.evaluate(SPLIT)]
                 ok(f"{look} {width} {h.split('?')[0]}: buttons are at least 44 px", not small, small)
                 ok(f"{look} {width} {h.split('?')[0]}: nothing sticks out sideways", g.evaluate("document.documentElement.scrollWidth") == width, g.evaluate("document.documentElement.scrollWidth"))
             g2, t = week(BOTH, width=width); g, keep = g2, g; g.evaluate("k => A.setting('theme', k)", look); g.wait_for_timeout(150)
             for h in [f"#/log?date={t}", f"#/log?date={g.evaluate('D.addIso(D.todayIso(), 1)')}", f"#/day?id=mix&d={g.evaluate('D.wd(D.todayIso())')}", "#/home", "#/program?id=mix"]:
-                go(g, h); small = g.evaluate(SMALL)
+                go(g, h); small = g.evaluate(SMALL); split += [(h, x) for x in g.evaluate(SPLIT)]
                 ok(f"{look} {width} both {h.split('?')[0]}: buttons are at least 44 px", not small, small)
                 ok(f"{look} {width} both {h.split('?')[0]}: nothing sticks out sideways", g.evaluate("document.documentElement.scrollWidth") == width, g.evaluate("document.documentElement.scrollWidth"))
+            ok(f"{look} {width}: no word is split over two lines", not split, split)
+    g, t = seven(); go(g, "#/progress"); had = g.inner_text("main"); g.evaluate("() => { S.sessions.pop(); saveState(); render() }"); g.wait_for_timeout(50)
+    ok("a streak shows while there is one", "2 in a row" in had and "in a row" not in g.inner_text("main") and "Consistency" in g.inner_text("main"), had[:300])
+    g, t = seven(320); g.evaluate("() => { const i = S.sessions[1].items[0]; i.sets = 10; i.setReps = [12,12,12,12,12,12,12,11,10,10]; i.targets = Array(10).fill(10); i.weight = 127.25; saveState() }"); go(g, "#/exercise?id=squats")
+    ok("ten sets fit on the smallest phone", g.evaluate("document.documentElement.scrollWidth") == 320, g.evaluate("document.documentElement.scrollWidth"))
+    q = g.evaluate("(() => { const t = document.querySelector('.stats3'), r = t.closest('.tile').getBoundingClientRect().right, e = [...t.querySelectorAll('b')].map((b) => { const g = document.createRange(); g.selectNodeContents(b); return g.getBoundingClientRect().right }); return [r, Math.max(...e), t.innerText] })()")
+    ok("long weights stay inside their tile, and the change isn't rounded", q[1] <= q[0] - 12 and "107.25 kg" in q[2], q)
+    go(g, "#/me"); ok("the looks show their colours", all(x["w"] > 40 and x["o"] == "1" for x in g.evaluate("[...document.querySelectorAll('.theme-c')].map((e) => { const c = e.firstElementChild, s = getComputedStyle(c); return { w: c.offsetWidth, o: s.opacity } })")))
     g, d, n = workout()
-    for sel in [".sb", ".tick", ".seg button", ".savebar .btn", ".add-row"]:
+    for sel in [".sb", ".tick", ".set", ".act label", ".savebar .btn", ".add-row"]:
         ok(f"{sel}: quick taps don't zoom", g.evaluate("s => getComputedStyle(document.querySelector(s)).touchAction", sel) == "manipulation")
     go(g, "#/home")
 
@@ -323,7 +555,7 @@ with sync_playwright() as p:
         g.mouse.move(q["x"] + q["width"] / 2, q["y"] + q["height"] / 2); a = b.evaluate("e => getComputedStyle(e).transform + getComputedStyle(e).opacity + getComputedStyle(e).backgroundColor")
         g.mouse.down(); g.wait_for_timeout(250); z = b.evaluate("e => getComputedStyle(e).transform + getComputedStyle(e).opacity + getComputedStyle(e).backgroundColor")
         g.mouse.move(1, 1); g.mouse.up(); return a != z
-    for h, sels in [("#/home", [".hero .btn", ".qbtn", "#nav a", ".tile-link", ".dp"]), (f"#/log?date={d}", [".sb", ".tick", ".seg button", ".savebar .btn"]), ("#/library", [".chip", ".lrow-link"]), ("#/me", [".row-link", ".theme-c"])]:
+    for h, sels in [("#/home", [".hero .btn", ".qbtn", "#nav a", ".tile-link", ".dp"]), (f"#/log?date={d}", [".sb", ".tick", ".set", ".act label", ".lrow-t", ".savebar .btn"]), ("#/library", [".chip", ".lrow-link"]), ("#/me", [".row-link", ".theme-c"])]:
         go(g, h)
         for s in sels: ok(f"{h.split('?')[0]} {s}: reacts when pressed", pressed(s))
     calm = phone(reduced_motion="reduce"); calm.evaluate("A.loadDemo()"); calm.wait_for_timeout(150)
@@ -351,6 +583,7 @@ with sync_playwright() as p:
             if body is None: return super().do_GET()
             self.send_response(200); self.send_header("Content-Type", "text/javascript" if f == "/sw.js" else "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(body.encode())
     if version:
+        away = phone(sw="allow"); away.wait_for_function("navigator.serviceWorker.controller"); away.evaluate("A.loadDemo()"); away.wait_for_timeout(150)
         srv.RequestHandlerClass = Next
         g.goto(URL)
         try: g.wait_for_selector("#toast.act.show", timeout=15000)
@@ -359,6 +592,16 @@ with sync_playwright() as p:
         if g.locator("#toast button").count(): g.locator("#toast button").click(); g.wait_for_timeout(800)
         ok("reload opens the new version", g.evaluate("APP_VERSION") == "99", g.evaluate("APP_VERSION"))
         g.wait_for_timeout(3000); ok("and doesn't offer it again", not g.locator("#toast.show").count())
+        # missed the message? The new version takes over when you come back to the app, with your workout as it was
+        d = away.evaluate(LIFT_DAY); go(away, f"#/log?date={d}"); type_into(away, "#w-0", "77")
+        away.evaluate("navigator.serviceWorker.getRegistration().then((r) => r.update())")
+        try: away.wait_for_selector("#toast.act.show", timeout=15000)
+        except Exception: pass
+        away.locator("#w-0").focus(); away.keyboard.press("Control+A"); away.keyboard.type("88")
+        SEEN = "(v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }"
+        away.evaluate(SEEN, "hidden"); away.evaluate(SEEN, "visible"); away.wait_for_timeout(1200)
+        ok("coming back to the app: already on the new version", away.evaluate("APP_VERSION") == "99", away.evaluate("APP_VERSION"))
+        ok("and nothing you were typing is lost", away.evaluate("location.hash") == f"#/log?date={d}" and away.input_value("#w-0") == "88", (away.evaluate("location.hash"), away.locator("#w-0").count() and away.input_value("#w-0")))
         srv.RequestHandlerClass = Server
     browser.close()
 

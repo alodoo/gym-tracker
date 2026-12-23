@@ -13,6 +13,10 @@ Personal gym and food tracker, used on an iPhone from the home screen, often mid
 
 Inside `index.html`: state is `S` (saved with `saveState()`), pages are `view…()` functions that return HTML, everything a button does is in `A`, and `render()` draws the page.
 
+- **Workout and day editor:** a list of rows with one open. `logRow(k)` draws a workout row, `S.at` remembers the open one (`"s"` is the sport). Sets ticked so far are `it.sd`. A tap redraws only its row.
+- **Buttons:** `toggle()` for anything ticked: it is a real switch, which is what makes an iPhone click under your finger. `numBox()` for numbers: its − and + call `A.step(data-step, data-by)` and repeat while held.
+- **Moving between pages:** links are normal `#/` links and going back restores the scroll. To close a page from code, call `leave(parent)`. Filters use `A.swap`, which replaces the address, so they don't pile up in the history.
+
 ## Rules
 
 - **No build step, no libraries, no paid services.**
@@ -30,6 +34,7 @@ Inside `index.html`: state is `S` (saved with `saveState()`), pages are `view…
 - No red or green. Done is filled, missed is hollow or dashed.
 - One filled button per screen. On the workout screen it's Save, always visible.
 - Touch areas are at least 44 px, and everything reacts when pressed.
+- No empty charts or rows of dashes: leave the block out until there is something in it.
 - Offer Undo when something can be undone. Ask first when it can't.
 - Motion stays quiet: press feedback and sheets only. Nothing animates while logging, switching tabs or reading charts. Respect reduced motion.
 - Interface text is in English, with Series, Reps and Peso as labels.
@@ -38,7 +43,7 @@ Inside `index.html`: state is `S` (saved with `saveState()`), pages are `view…
 
 1. Write a failing test, then change the code.
 2. Raise `APP_VERSION` in `index.html` and `CACHE` in `sw.js` to the same version. A test checks they match.
-3. Run all three test files.
+3. Run all three test files, and the app tests on another weekday too (`DAY=2027-01-07`): most screens depend on it.
 4. Update the README, then push to `main`.
 
-Chrome can't show everything an iPhone does: the keyboard, the notch, double-tap zoom and the installed app need a real phone.
+Chrome can't show everything an iPhone does: the keyboard, the notch, double-tap zoom and the installed app need a real phone. WebKitGTK (`webkit2gtk-driver` with Selenium) runs Safari's engine and has caught what Chrome didn't, such as a tapped number losing its selection.
