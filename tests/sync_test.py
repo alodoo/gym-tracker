@@ -1,4 +1,4 @@
-# Two-phone sync tests against a simulated Supabase. Run: python3 -m http.server 8124 (in the repo root), then python3 tests/sync_test.py
+# Two-phone sync tests against a simulated Supabase. Run python3 -m http.server 8124 in the repo root, then python3 tests/sync_test.py
 import json,glob,time
 from urllib.parse import urlparse,parse_qs
 from playwright.sync_api import sync_playwright
