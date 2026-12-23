@@ -99,4 +99,15 @@ with sync_playwright() as p:
   C.evaluate("S.cloud.exp=0;writeState();syncAll(true)"); W(C,600); ok('refresh works',C.evaluate("S.cloud.exp>Date.now()&&!SYNC.error&&!CLOUD.error"))
   # 17 no account at all
   E=phone(); E.click('text=Start without an account'); n=len(st['log']); log(E,'2026-12-21',1); W(E,1900); ok('no account: no traffic',len(st['log'])==n)
+  # 18 a program written straight into the account (from a chat) reaches a phone that has unsent changes
+  st['user']='nora'; N=phone(); google(N); N.click('text=Start with my plan'); W(N,900); sync(N)
+  old=DB['nora']['doc']['order'][0]; today=N.evaluate("D.todayIso()"); r0=DB['nora']['rev']
+  day=lambda **k:{'label':'Rest','type':'rest','items':[],**k}; IT=[{'ex':'hammer-curls','sets':3,'min':10,'reps':15}]
+  st['down']=True; N.evaluate("S.weight[D.todayIso()]=80;saveState()"); W(N,300)
+  doc=DB['nora']['doc']; doc['programs'][old].update(start=N.evaluate("D.addIso(D.todayIso(),5)"),end=N.evaluate("D.addIso(D.todayIso(),4)"))
+  doc['programs']['chat123']={'id':'chat123','name':'Mixed','start':today,'weeks':0,'createdAt':today,'days':[day(label='Run + Arms',type='lift',sport={'ex':'run','km':5},items=IT) for _ in range(7)]}
+  doc['order']=[old,'chat123']; DB['nora']['rev']=r0+1; st['down']=False; sync(N); N.evaluate("location.hash='#/home'"); W(N)
+  ok('program from the account is on the phone',N.evaluate("programFor(D.todayIso())?.id")=='chat123' and 'Run + Arms' in N.inner_text('#app'),N.inner_text('#app')[:200])
+  ok('the parked one stays parked',N.evaluate("[7,60].every(n=>programFor(D.addIso(D.todayIso(),n)).id==='chat123')"))
+  ok('and the unsent change went up',DB['nora']['doc']['weight'].get(today)==80 and 'chat123' in DB['nora']['doc']['programs'] and DB['nora']['rev']==r0+2,DB['nora']['rev'])
 print('FAILED' if fails else 'ALL PASS',fails)

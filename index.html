@@ -200,7 +200,7 @@ body.has-nav main { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
 .ib:disabled { opacity: 0.3; }
 .ib .i { width: 18px; height: 18px; }
 
-.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 10px 8px; margin: 4px 0 12px; }
 .chips.scroll { flex-wrap: nowrap; overflow-x: auto; margin: -1px -16px 9px; padding: 5px 16px; scrollbar-width: none; }
 .chips.scroll::-webkit-scrollbar { display: none; }
 .chip { display: inline-flex; align-items: center; justify-content: center; min-width: 46px; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--ink-2); font-weight: 600; font-size: 13.5px; text-decoration: none; white-space: nowrap; flex: none; }
@@ -351,6 +351,9 @@ body.has-bar #toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
 .sg { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 4px 9px 4px 7px; border-radius: 999px; background: var(--card-2); color: var(--ink-2); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
 .sg .i { width: 13px; height: 13px; stroke-width: 2.3; }
 .sg.up { background: var(--accent-soft); color: var(--accent); }
+.sport-n { font-size: 16.5px; min-height: 32px; display: flex; align-items: center; }
+#row-s .lrow-why { margin-bottom: 0; }
+#row-s .lrow-why + .lrow-f { margin-top: 8px; }
 .lrow-why { margin: 2px 0 10px; color: var(--ink-3); font-size: 12.5px; line-height: 1.4; }
 .lrow-f { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; }
 .lrow-why + .lrow-f { margin-top: 0; }
@@ -387,6 +390,7 @@ main.log { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
 .tile.cardio { text-align: center; padding: 22px 16px; }
 .big-field { display: grid; justify-items: center; gap: 8px; padding: 10px 0 18px; border-bottom: 1px solid var(--line); }
 .big-field + .big-field { padding-top: 18px; }
+.big-field:last-child { padding-bottom: 6px; border-bottom: 0; }
 .big-field .label { margin: 0; }
 .step.lg { align-items: center; gap: 14px; flex: none; }
 .step.lg .sb { width: 52px; height: 52px; border-radius: 50%; }
@@ -655,7 +659,7 @@ textarea { width: 100%; padding: 10px 12px; margin-top: 12px; font-family: ui-mo
    Dates, exercise library, program templates, state, migration, demo seed
    ===================================================================== */
 
-const APP_VERSION = "1.5"; // raise together with CACHE in sw.js
+const APP_VERSION = "1.6"; // raise together with CACHE in sw.js
 
 /* ---------- Dates (always local, never UTC) ---------- */
 const D = {
@@ -691,7 +695,8 @@ const D = {
 
 /* ---------- Exercise library ----------
    type: weights | bodyweight | cardio      inc: suggested jump in kg  */
-const GROUPS = ["Legs", "Back", "Chest", "Shoulders", "Arms", "Core", "Cardio"];
+const LIFT_GROUPS = ["Legs", "Back", "Chest", "Shoulders", "Arms", "Core"];
+const GROUPS = [...LIFT_GROUPS, "Cardio"]; // "Cardio" is shown as Sports
 
 const BASE_LIBRARY = [
   // Legs
@@ -750,13 +755,30 @@ const BASE_LIBRARY = [
   ["row-erg", "Rowing (erg)", "Cardio", "cardio", 0],
   ["walk", "Walk", "Cardio", "cardio", 0],
   ["swim", "Swim", "Cardio", "cardio", 0],
+  ["hike", "Hiking", "Cardio", "cardio", 0],
+  ["padel", "Padel", "Cardio", "cardio", 0, "time"],
+  ["tennis", "Tennis", "Cardio", "cardio", 0, "time"],
+  ["football", "Football", "Cardio", "cardio", 0, "time"],
+  ["basketball", "Basketball", "Cardio", "cardio", 0, "time"],
 ];
 
 function baseLibrary() {
   const lib = {};
-  BASE_LIBRARY.forEach(([id, name, group, type, inc]) => (lib[id] = { id, name, group, type, inc, custom: false }));
+  BASE_LIBRARY.forEach(([id, name, group, type, inc, by]) => (lib[id] = { id, name, group, type, inc, custom: false, ...(by ? { by } : {}) }));
   return lib;
 }
+
+/* Sports are the "cardio" entries of the library. Most have a distance; by: "time" means minutes only, such as padel. */
+const groupName = (g) => (g === "Cardio" ? "Sports" : g);
+const isTimed = (id) => S.library[id]?.by === "time";
+const sportName = (id) => S.library[id]?.name || "Run";
+/* The sport of a program day: on its own (cardio) or next to the lifts (sport), else null.
+   A lift day can still carry an old `cardio`: that only remembers the last choice. */
+const sportOf = (day) => (day.type === "cardio" ? day.cardio || { ex: "run", km: 5 } : (day.type === "lift" && day.sport) || null);
+const sportGoal = (c) => (isTimed(c.ex) ? `${+c.min || 60} min` : `${num(+c.km || 5)} km`);
+const sportPlan = (c) => `${sportName(c.ex)}, ${sportGoal(c)}`;
+const sportDone = (c) => (+c.km ? `${num(+c.km)} km in ${c.min || "?"} min` : `${c.min || "?"} min`);
+const paceOf = (c) => { const p = +c.km > 0 && +c.min > 0 ? Math.round((c.min / c.km) * 60) : 0; return p ? `${Math.floor(p / 60)}:${String(p % 60).padStart(2, "0")}` : ""; };
 
 /* Other names the search understands, mostly Spanish. Only for finding: never stored or shown as the name. */
 const ALIASES = {
@@ -771,6 +793,8 @@ const ALIASES = {
   "rear-delt": ["pajaros", "deltoides posterior"], arnold: ["press arnold"], "bicep-curls": ["biceps con mancuernas", "curl de biceps"], "hammer-curls": ["curl martillo"], "barbell-curl": ["curl con barra"],
   "skull-crushers": ["press frances"], pushdown: ["extension de triceps en polea"], kickbacks: ["patada de triceps"], "oh-ext": ["extension de triceps sobre la cabeza"],
   "leg-raise": ["elevacion de piernas"], "cable-crunch": ["crunch en polea"], "ab-wheel": ["rueda abdominal"],
+  run: ["correr", "carrera", "running"], bike: ["bici", "bicicleta", "ciclismo"], walk: ["caminar", "andar"], swim: ["natacion", "nadar"], hike: ["senderismo"],
+  tennis: ["tenis"], football: ["futbol", "soccer"], basketball: ["baloncesto"],
 };
 /* "Bíceps", "Pull-ups" → "biceps", "pull ups" */
 const plain = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -797,17 +821,17 @@ function nameScore(search, name) {
   return words.every(has) ? 3 : words.every(near) ? 2 : words.some(has) ? 1 : 0;
 }
 
-/* Guess group/type/increment for a custom exercise from its name */
-function guessExercise(name) {
+/* Guess group/type/increment for a custom exercise from its name. lift: it is being added among the lifts, so never a sport */
+function guessExercise(name, lift) {
   const n = name.toLowerCase();
-  const has = (...k) => k.some((w) => n.includes(w));
+  const has = (...k) => k.some((w) => new RegExp(`\\b${w}`).test(n)); // from the start of a word: "machine" isn't a chin-up
   let group = "Arms", type = "weights", inc = 2.5;
-  if (has("run", "jog", "bike", "cycl", "swim", "walk", "hike", "elliptic", "erg", "stair", "skip", "sprint")) { group = "Cardio"; type = "cardio"; inc = 0; }
+  if (!lift && has("run", "jog", "bike", "cycl", "swim", "walk", "hike", "elliptic", "erg", "stair", "skip", "sprint")) { group = "Cardio"; type = "cardio"; inc = 0; }
   else if (has("squat", "lunge", "leg", "deadlift", "rdl", "hip", "glute", "calf", "step-up", "step up", "hamstring", "quad")) group = "Legs";
-  else if (has("row", "pull", "chin", "lat", "shrug", "back", "face")) group = "Back";
+  else if (has("row", "pull", "chin", "lat\\b", "shrug", "back", "face")) group = "Back";
   else if (has("bench", "chest", "fly", "dip", "push-up", "pushup", "pec")) group = "Chest";
   else if (has("press", "shoulder", "raise", "delt", "arnold", "overhead")) group = "Shoulders";
-  else if (has("crunch", "plank", "ab", "core", "oblique", "twist")) group = "Core";
+  else if (has("crunch", "plank", "abs?\\b", "abdom", "core", "oblique", "twist")) group = "Core";
   if (type !== "cardio") {
     if (has("pull-up", "pullup", "chin", "dip", "push-up", "pushup", "plank", "muscle-up")) type = "bodyweight";
     if (has("squat", "deadlift", "leg press", "hip thrust")) inc = 5;
@@ -1030,6 +1054,8 @@ const kg = (x) => `${num(x)} kg`;
 /* ---------- Programs & schedule ---------- */
 function programEnd(p) { return p.end || (p.weeks ? D.addIso(p.start, p.weeks * 7 - 1) : null); }
 
+/* Saved but not scheduled: it ends before it starts, so it never runs until you give it a date */
+const isParked = (p) => !!p.end && p.end < p.start;
 function programFor(iso) {
   const started = S.programs.filter((p) => p.start <= iso).sort((a, b) => (a.start < b.start ? 1 : -1));
   const inside = started.find((p) => { const e = programEnd(p); return !e || iso <= e; });
@@ -1042,7 +1068,7 @@ function dayFor(iso) {
 }
 function isScheduled(iso) { const x = dayFor(iso); return !!(x && x.day.type !== "rest"); }
 function recordFor(iso) { return S.sessions.find((s) => s.date === iso); }
-function firstStart() { return S.programs.reduce((m, p) => (!m || p.start < m ? p.start : m), null); }
+function firstStart() { return S.programs.filter((p) => !isParked(p)).reduce((m, p) => (!m || p.start < m ? p.start : m), null); }
 function lastRecordDate() { return S.sessions.reduce((m, s) => (!m || s.date > m ? s.date : m), null); }
 
 /* Next session = first scheduled, unlogged day after your last log.
@@ -1075,11 +1101,18 @@ function dayStatus(iso, next) {
   return iso === today ? "today" : "planned";
 }
 
-function adherence(fromIso, toIso) { // [from, to)
+function adherence(fromIso, toIso, lifting) { // [from, to); lifting: only lift days count, and only their lifts
   const next = nextSessionDate();
   let done = 0, missed = 0;
   for (let d = fromIso; d < toIso; d = D.addIso(d, 1)) {
-    const st = dayStatus(d, next);
+    let st = dayStatus(d, next);
+    if (lifting) {
+      const rec = recordFor(d);
+      if (!(rec && rec.type === "lift")) {
+        if (dayFor(d)?.day.type !== "lift") continue;
+        if (st === "done") st = "missed"; // only the sport of that day
+      }
+    }
     if (st === "done") done++;
     else if (st === "missed") missed++;
   }
@@ -1290,9 +1323,9 @@ const COACH = (() => {
 })();
 /* COACH:END */
 
-/* ---------- Coach context: consistency, fuel and deloads ---------- */
+/* ---------- Coach context: consistency (lifting only), fuel and deloads ---------- */
 function coachContext(iso) {
-  const a = adherence(D.addIso(iso, -14), iso < D.todayIso() ? iso : D.todayIso());
+  const a = adherence(D.addIso(iso, -14), iso < D.todayIso() ? iso : D.todayIso(), true);
   const kc = [];
   for (let i = 1; i <= 7; i++) { const f = S.food[D.addIso(iso, -i)]; if (f && f.kcal) kc.push(f.kcal); }
   const target = +S.settings.kcal || 0;
@@ -1415,7 +1448,7 @@ function muscleSets(fromIso, toIso) {
 function blockInfo() {
   const t = D.todayIso();
   const p = programFor(t);
-  const upcoming = S.programs.filter((x) => x.start > t).sort((a, b) => (a.start < b.start ? -1 : 1));
+  const upcoming = S.programs.filter((x) => x.start > t && !isParked(x)).sort((a, b) => (a.start < b.start ? -1 : 1));
   if (!p) return { p: null, next: upcoming[0] || null };
   const end = programEnd(p);
   const week = Math.floor(D.diff(t, p.start) / 7) + 1;
@@ -1435,9 +1468,9 @@ function insights() {
     const up = plan.items.filter((i) => i.s && i.s.action === "up");
     if (up.length) out.push({ kind: "up", title: `${up.length} lift${up.length > 1 ? "s" : ""} ready to go up`, body: up.slice(0, 3).map((i) => `${S.library[i.ex].name} → ${kg(i.s.weight)}`).join(", ") + (up.length > 3 ? ` and ${up.length - 3} more` : "") + ".", href: `#/log?date=${next}` });
   }
-  const a = adherence(D.addIso(t, -14), t);
+  const a = adherence(D.addIso(t, -14), t), lifts = adherence(D.addIso(t, -14), t, true);
   if (a.missed >= 1) {
-    out.push({ kind: "slip", title: `${a.missed} session${a.missed > 1 ? "s" : ""} slipped in 2 weeks`, body: a.missed >= 2 && a.rate < 0.6 ? "Weights are held until you string a few sessions together." : "No change to your weights. Keep the next one.", href: "#/progress" });
+    out.push({ kind: "slip", title: `${a.missed} session${a.missed > 1 ? "s" : ""} slipped in 2 weeks`, body: lifts.missed >= 2 && lifts.rate < 0.6 ? "Weights are held until you string a few lifting sessions together." : "No change to your weights. Keep the next one.", href: "#/progress" });
   } else {
     const st = streak();
     if (st >= 3) out.push({ kind: "streak", title: `${st} sessions in a row`, body: "Nothing missed in the last two weeks.", href: "#/progress" });
@@ -1723,8 +1756,9 @@ function viewHome() {
     const isLift = plan.day.type === "lift";
     const counts = { up: 0, reps: 0, hold: 0, down: 0, deload: 0 };
     plan.items.forEach((i) => { if (i.s && counts[i.s.action] !== undefined) counts[i.s.action]++; });
-    const meta = isLift ? `${plural(plan.items.length, "exercise")}, about ${estMinutes(plan.items)} min` : `${S.library[plan.day.cardio?.ex]?.name || "Run"}, ${num(plan.day.cardio?.km || 5)} km`;
-    const preview = isLift ? `<ul class="hero-list">${plan.items.slice(0, 4).map((i) => `<li><span>${esc(S.library[i.ex]?.name)}</span><span class="hl-w">${i.s && i.s.weight != null ? (i.s.weight ? kg(i.s.weight) : "BW") : "—"}${i.s && i.s.action === "up" ? `<b class="hl-up">${I.up}</b>` : ""}</span></li>`).join("")}${plan.items.length > 4 ? `<li class="more">+${plan.items.length - 4} more</li>` : ""}</ul>` : "";
+    const sport = sportOf(plan.day);
+    const meta = isLift ? `${sport ? `${sportPlan(sport)}, then ` : ""}${plural(plan.items.length, "exercise")}, about ${estMinutes(plan.items)} min` : sportPlan(sport);
+    const preview = isLift ? `<ul class="hero-list">${sport ? `<li><span>${esc(sportName(sport.ex))}</span><span class="hl-w">${sportGoal(sport)}</span></li>` : ""}${plan.items.slice(0, 4).map((i) => `<li><span>${esc(S.library[i.ex]?.name)}</span><span class="hl-w">${i.s && i.s.weight != null ? (i.s.weight ? kg(i.s.weight) : "BW") : "—"}${i.s && i.s.action === "up" ? `<b class="hl-up">${I.up}</b>` : ""}</span></li>`).join("")}${plan.items.length > 4 ? `<li class="more">+${plan.items.length - 4} more</li>` : ""}</ul>` : "";
     const coachLine = isLift ? `<div class="hero-tags">${counts.deload ? `<span class="tag">${I.pause}Deload week</span>` : ""}${counts.up ? `<span class="tag up">${I.up}${counts.up} go up</span>` : ""}${counts.reps ? `<span class="tag">${I.plus}${counts.reps} adding reps</span>` : ""}${counts.hold ? `<span class="tag">${I.hold}${counts.hold} hold</span>` : ""}${counts.down ? `<span class="tag">${I.down}${counts.down} lighter</span>` : ""}</div>` : "";
     const restNote = next > t && !isScheduled(t) ? `<p class="hero-rest">Rest day today.</p>` : "";
     hero = `<section class="tile hero">
@@ -1765,7 +1799,7 @@ function viewHome() {
   const delta = comp.length >= 2 ? Math.round(((comp[comp.length - 1].value - comp[0].value) / comp[0].value) * 100) : null;
   const vol = `<section class="tile vol"><a class="tile-link" href="#/progress"><div class="t-row"><h3 class="t-title">Weekly volume</h3>${I.right}</div>
     <p class="big-n">${fmtK(comp.length ? comp[comp.length - 1].value : 0)}<small> kg last week</small></p>
-    ${delta !== null ? `<p class="muted">${delta >= 0 ? "Up" : "Down"} ${Math.abs(delta)}% since ${esc(comp[0].label === "Now" ? "" : comp[0].label.startsWith("W") ? "week " + comp[0].label.slice(1) : comp[0].label)}</p>` : `<p class="muted">Lifting only. Runs don't count here.</p>`}</a>
+    ${delta !== null ? `<p class="muted">${delta >= 0 ? "Up" : "Down"} ${Math.abs(delta)}% since ${esc(comp[0].label === "Now" ? "" : comp[0].label.startsWith("W") ? "week " + comp[0].label.slice(1) : comp[0].label)}</p>` : `<p class="muted">Lifting only. Sports don't count here.</p>`}</a>
     ${barChart(bks, { h: 120 })}</section>`;
 
   // Block
@@ -1811,7 +1845,12 @@ function editItem(i, effort) {
 /* Open the workout of a day. A half-finished one is put aside and comes back when you return to its day. */
 function openDraft(date) {
   const cur = S.draft;
-  if (cur && cur.date === date) return;
+  if (cur && cur.date === date) {
+    if (cur.touched !== false && cur.type !== "rest") return;
+    const now = { ...initDraft(date), touched: false }; // untouched: follow the program, which may have changed since
+    if (JSON.stringify(now) !== JSON.stringify(cur)) { S.draft = now; saveState(); }
+    return;
+  }
   S.drafts = S.drafts || {};
   if (cur && cur.touched !== false && cur.type !== "rest") S.drafts[cur.date] = cur;
   const kept = S.drafts[date], rec = recordFor(date);
@@ -1822,22 +1861,41 @@ function openDraft(date) {
 function initDraft(date) {
   const rec = recordFor(date);
   const x = dayFor(date);
-  if (rec && rec.type === "lift") {
-    return { date, type: "lift", label: rec.label, programId: rec.programId, editing: true, items: rec.items.map((i) => editItem(i, rec.effort)) };
-  }
-  if (rec && rec.type === "cardio") {
-    return { date, type: "cardio", label: rec.label, programId: rec.programId, effort: rec.effort || "good", editing: true, cardio: { ...rec.cardio, targetKm: x?.day.cardio?.km } };
+  const sport = x && sportOf(x.day);
+  const planned = () => sessionPlan(date).items.map((i) => draftItem(i.ex, rangeOf(i), i.s, date));
+  if (rec && rec.type !== "missed") {
+    // On a day with both, the half you haven't logged yet waits unticked: run in the morning, lift in the evening
+    const same = x && x.day.type === "lift" && rec.programId === x.program.id;
+    const items = rec.type === "lift" ? rec.items.map((i) => editItem(i, rec.effort)) : same ? planned() : null;
+    const cardio = rec.cardio ? { ...rec.cardio, goal: sport && sport.ex === rec.cardio.ex ? sportGoal(sport) : "", ok: true } : same && sport ? draftSport(sport) : null;
+    return { date, type: items ? "lift" : "cardio", label: rec.label, programId: rec.programId, editing: true, ...(items ? { items } : { effort: rec.effort || "good" }), ...(cardio ? { cardio } : {}) };
   }
   if (!x || x.day.type === "rest") return { date, type: "rest" };
-  if (x.day.type === "cardio") {
-    const c = x.day.cardio || { ex: "run", km: 5 };
-    const last = S.sessions.filter((s) => s.type === "cardio" && s.cardio?.ex === c.ex).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
-    return { date, type: "cardio", label: x.day.label, programId: x.program.id, effort: "good", cardio: { ex: c.ex, name: S.library[c.ex]?.name || "Run", km: c.km || 5, min: last?.cardio?.min || "", targetKm: c.km } };
-  }
-  const plan = sessionPlan(date);
-  return { date, type: "lift", label: x.day.label, programId: x.program.id, items: plan.items.map((i) => draftItem(i.ex, rangeOf(i), i.s, date)) };
+  const base = { date, type: x.day.type, label: x.day.label, programId: x.program.id };
+  if (x.day.type === "cardio") return { ...base, effort: "good", cardio: draftSport(sport) };
+  return { ...base, items: planned(), ...(sport ? { cardio: draftSport(sport) } : {}) };
+}
+/* The sport in today's draft: distance from the plan and last time's minutes, or just the planned minutes */
+function draftSport(c) {
+  const last = S.sessions.filter((s) => s.cardio?.ex === c.ex).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  const timed = isTimed(c.ex);
+  return { ex: c.ex, name: sportName(c.ex), km: timed ? 0 : +c.km || 5, min: timed ? +c.min || 60 : last?.cardio.min || "", goal: sportGoal(c), ok: false };
 }
 
+/* One number with − and + */
+const stepper = (f, label, aria, value, by) => `<div class="step"><button class="sb" onclick="A.bumpCardio('${f}',${-by})" aria-label="Less ${aria}">${I.minus}</button>
+        <label class="fld w"><span>${label}</span><input id="sp-${f}" type="text" inputmode="decimal" value="${esc(value)}" onchange="A.setCardio('${f}',this.value)"></label>
+        <button class="sb" onclick="A.bumpCardio('${f}',${by})" aria-label="More ${aria}">${I.plus}</button></div>`;
+const paceText = (c) => (paceOf(c) ? `${paceOf(c)} per km` : "Pace shows once both are filled");
+function sportRow(c) {
+  const timed = isTimed(c.ex);
+  return `<div class="lrow" id="row-s">
+    <div class="lrow-top"><b class="sport-n">${esc(c.name)}</b>${c.goal ? `<span class="sg">Plan ${esc(c.goal)}</span>` : ""}</div>
+    ${timed ? "" : `<p class="lrow-why" id="pace">${paceText(c)}</p>`}
+    ${timed ? "" : `<div class="lrow-f">${stepper("km", "Distance, km", "distance", c.km, 0.5)}</div>`}
+    <div class="lrow-f">${stepper("min", "Time, min", "time", c.min, timed ? 5 : 1)}
+      <button class="tick${c.ok ? " on" : ""}" onclick="A.tickSport()" aria-pressed="${!!c.ok}" aria-label="${esc(c.name)} done">${I.check}</button></div></div>`;
+}
 function logRow(it, i) {
   const reps = it.setReps || [];
   return `<div class="lrow${it.done ? "" : " miss"}" id="row-${i}">
@@ -1854,7 +1912,9 @@ function logRow(it, i) {
     <div class="seg xs" role="group" aria-label="How the last set felt">${TAGS.map(([k, l]) => `<button class="${it.ok && it.tag === k ? "on" : ""}" onclick="A.setTag(${i},'${k}')" aria-pressed="${it.ok && it.tag === k}">${l}</button>`).join("")}</div></div>`;
 }
 
-const tickCount = () => `${S.draft.items.filter((i) => i.ok).length} of ${S.draft.items.length}`;
+/* Everything that can be ticked today: the lifts, and the sport on a day with both */
+const tickables = (dr) => (dr.type === "lift" ? [...(dr.cardio ? [dr.cardio] : []), ...dr.items] : []);
+const tickCount = () => { const all = tickables(S.draft); return `${all.filter((i) => i.ok).length} of ${all.length}`; };
 function viewLog() {
   const date = q().get("date") || nextSessionDate();
   if (!date) return `${topSub("#/home", "Home")}<main><h1 class="page-title">Nothing scheduled</h1><p class="muted">Create a program first.</p><a class="btn primary" href="#/new-program">Create a program</a></main>`;
@@ -1876,13 +1936,13 @@ function viewLog() {
     <div class="savebar"><button class="btn primary" onclick="A.saveSession()">${dr.editing ? "Save changes" : "Save session"}${dr.type === "lift" ? `<small id="save-n">${tickCount()}</small>` : ""}</button></div>`;
 
   if (dr.type === "cardio") {
-    const c = dr.cardio;
-    const pace = c.km > 0 && c.min > 0 ? c.min / c.km : null;
+    const c = dr.cardio, timed = isTimed(c.ex), by = timed ? 5 : 1;
+    const goal = c.goal || (c.targetKm ? `${num(c.targetKm)} km` : ""); // targetKm: begun before v1.6
     return `${topSub("#/home", "Home")}<main class="log">${head}<h1 class="page-title">${esc(dr.label)}</h1>${missedBanner}
       <div class="tile cardio">
-        <div class="big-field"><span class="label">Distance</span><div class="step lg"><button class="sb" onclick="A.bumpCardio('km',-0.5)" aria-label="Less distance">${I.minus}</button><input type="text" inputmode="decimal" value="${esc(c.km)}" onchange="A.setCardio('km',this.value)" aria-label="Distance in km"><button class="sb" onclick="A.bumpCardio('km',0.5)" aria-label="More distance">${I.plus}</button></div><span class="unit">km${c.targetKm ? `, plan ${num(c.targetKm)} km` : ""}</span></div>
-        <div class="big-field"><span class="label">Total time</span><div class="step lg"><button class="sb" onclick="A.bumpCardio('min',-1)" aria-label="Less time">${I.minus}</button><input type="text" inputmode="numeric" value="${esc(c.min)}" placeholder="min" onchange="A.setCardio('min',this.value)" aria-label="Time in minutes"><button class="sb" onclick="A.bumpCardio('min',1)" aria-label="More time">${I.plus}</button></div><span class="unit">minutes</span></div>
-        <p class="pace">${pace ? `${Math.floor(pace)}:${String(Math.round((pace % 1) * 60)).padStart(2, "0")} per km` : "Pace shows once both are filled"}</p>
+        ${timed ? "" : `<div class="big-field"><span class="label">Distance</span><div class="step lg"><button class="sb" onclick="A.bumpCardio('km',-0.5)" aria-label="Less distance">${I.minus}</button><input id="sp-km" type="text" inputmode="decimal" value="${esc(c.km)}" onchange="A.setCardio('km',this.value)" aria-label="Distance in km"><button class="sb" onclick="A.bumpCardio('km',0.5)" aria-label="More distance">${I.plus}</button></div><span class="unit">km${goal ? `, plan ${goal}` : ""}</span></div>`}
+        <div class="big-field"><span class="label">Total time</span><div class="step lg"><button class="sb" onclick="A.bumpCardio('min',${-by})" aria-label="Less time">${I.minus}</button><input id="sp-min" type="text" inputmode="numeric" value="${esc(c.min)}" placeholder="min" onchange="A.setCardio('min',this.value)" aria-label="Time in minutes"><button class="sb" onclick="A.bumpCardio('min',${by})" aria-label="More time">${I.plus}</button></div><span class="unit">minutes${timed && goal ? `, plan ${goal}` : ""}</span></div>
+        ${timed ? "" : `<p class="pace" id="pace">${paceText(c)}</p>`}
       </div>${effort}${actions}</main>`;
   }
 
@@ -1904,7 +1964,7 @@ function viewLog() {
   const coachNote = notes.length ? `<div class="coach-note">${I.spark}<div>${notes.map((n) => `<p>${esc(n)}</p>`).join("")}</div></div>` : "";
   return `${topSub("#/home", "Home")}<main class="log">${head}<h1 class="page-title">${esc(dr.label)}</h1>${missedBanner}${coachNote}
     <p class="hint">Reps start at today's targets. Change any set that came out different, then tap how the last set felt: Easy (3+ left), Solid (1–2 left) or Max. That ticks the exercise. A plain ✓ counts as Solid.</p>
-    <div class="lrows">${dr.items.map(logRow).join("")}</div>
+    <div class="lrows">${dr.cardio ? sportRow(dr.cardio) : ""}${dr.items.map(logRow).join("")}</div>
     <button class="add-row" onclick="A.openLibrary('log')">${I.plus}Add exercise</button>
     ${actions}</main>`;
 }
@@ -1921,6 +1981,7 @@ function scheduledStep(date, dir) {
 
 /* ---------------- Plan & programs ---------------- */
 function programStatus(p) {
+  if (isParked(p)) return { key: "past", text: "Saved, not scheduled" };
   const t = D.todayIso();
   const end = programEnd(p);
   const cur = programFor(t);
@@ -1940,12 +2001,13 @@ function viewPlan() {
   progs.sort((a, b) => order[programStatus(a).key] - order[programStatus(b).key] || (a.start < b.start ? -1 : 1));
   // timeline
   let tl = "";
-  if (S.programs.length) {
-    const s0 = S.programs.reduce((m, p) => (p.start < m ? p.start : m), t);
-    const ends = S.programs.map((p) => programEnd(p) || D.addIso(t, 28));
+  const dated = S.programs.filter((p) => !isParked(p));
+  if (dated.length) {
+    const s0 = dated.reduce((m, p) => (p.start < m ? p.start : m), t);
+    const ends = dated.map((p) => programEnd(p) || D.addIso(t, 28));
     let e0 = ends.reduce((m, e) => (e > m ? e : m), D.addIso(t, 14));
     const span = Math.max(1, D.diff(e0, s0));
-    const segs = S.programs.map((p) => {
+    const segs = dated.map((p) => {
       const st = programStatus(p).key;
       const e = programEnd(p) || e0;
       const l = (D.diff(p.start, s0) / span) * 100, w = Math.max(2, ((D.diff(e, p.start) + 1) / span) * 100);
@@ -1956,8 +2018,8 @@ function viewPlan() {
   }
   const list = progs.map((p) => {
     const st = programStatus(p);
-    const lifts = p.days.filter((d) => d.type === "lift").length, runs = p.days.filter((d) => d.type === "cardio").length;
-    return `<a class="prog ${st.key}" href="#/program?id=${p.id}"><div><p class="prog-st">${esc(st.text)}</p><h3>${esc(p.name)}</h3><p class="muted">${p.weeks ? `${p.weeks} weeks` : "Ongoing"}, ${plural(lifts, "lift day")}${runs ? `, ${plural(runs, "cardio day")}` : ""}</p></div>${I.right}</a>`;
+    const lifts = p.days.filter((d) => d.type === "lift").length, sports = p.days.filter(sportOf).length;
+    return `<a class="prog ${st.key}" href="#/program?id=${p.id}"><div><p class="prog-st">${esc(st.text)}</p><h3>${esc(p.name)}</h3><p class="muted">${p.weeks ? `${p.weeks} weeks` : "Ongoing"}, ${plural(lifts, "lift day")}${sports ? `, ${plural(sports, "sport day")}` : ""}</p></div>${I.right}</a>`;
   }).join("");
   const nCustom = Object.values(S.library).filter((e) => e.custom).length;
   return `${topRoot("Plan")}<main class="plan">
@@ -1971,7 +2033,7 @@ function viewPlan() {
 function viewNewProgram() {
   const t = D.todayIso();
   const cur = programFor(t);
-  const queued = S.programs.filter((p) => p.start > t).sort((a, b) => (a.start < b.start ? 1 : -1))[0];
+  const queued = S.programs.filter((p) => p.start > t && !isParked(p)).sort((a, b) => (a.start < b.start ? 1 : -1))[0];
   const after = queued ? programEnd(queued) : cur ? programEnd(cur) : null;
   const defStart = after ? D.addIso(after, 1) : D.nextMonday(t);
   const opts = Object.entries(TEMPLATES).map(([k, tp]) => `<button class="tpl" onclick="A.createProgram('${k}','${defStart}')"><h3>${esc(k === "blank" ? "Empty week" : tp.name)}</h3><p class="muted">${esc(tp.blurb)}</p></button>`).join("");
@@ -1988,7 +2050,7 @@ function viewProgram() {
   const t = D.todayIso();
   const lengths = [4, 6, 8, 12, 0];
   const days = p.days.map((d, i) => {
-    const sum = d.type === "lift" ? plural(d.items.length, "exercise") : d.type === "cardio" ? `${S.library[d.cardio?.ex]?.name || "Run"}, ${num(d.cardio?.km || 0)} km` : "Rest";
+    const sum = [sportOf(d) && sportPlan(sportOf(d)), d.type === "lift" && plural(d.items.length, "exercise")].filter(Boolean).join(" + ") || "Rest";
     return `<a class="drow ${d.type}" href="#/day?id=${p.id}&d=${i}"><span class="drow-d">${D.DAYS[i]}</span><span class="drow-m"><b>${esc(d.type === "rest" ? "Rest" : d.label)}</b><small>${esc(sum)}</small></span>${I.right}</a>`;
   }).join("");
   // weekly sets per muscle (design aid)
@@ -2003,7 +2065,7 @@ function viewProgram() {
     <div class="tile form">
       <label class="frow"><span>Starts</span><input type="date" value="${p.start}" onchange="A.progField('${p.id}','start',this.value)"></label>
       <div class="frow col"><span>Length</span><div class="chips">${lengths.map((w) => `<button class="chip${(p.weeks || 0) === w ? " on" : ""}" onclick="A.progField('${p.id}','weeks',${w})">${w ? `${w} wk` : "Ongoing"}</button>`).join("")}</div></div>
-      ${programEnd(p) ? `<p class="muted">Ends ${esc(D.long(programEnd(p)))}. After that it keeps repeating until your next program starts.</p>` : `<p class="muted">Repeats every week until you start another program.</p>`}
+      ${isParked(p) ? `<p class="muted">Not scheduled. Pick a start date or start it today.</p>` : programEnd(p) ? `<p class="muted">Ends ${esc(D.long(programEnd(p)))}. After that it keeps repeating until your next program starts.</p>` : `<p class="muted">Repeats every week until you start another program.</p>`}
     </div>
     <h2 class="sec">Week</h2><div class="drows">${days}</div>
     ${msets ? `<h2 class="sec">Sets per week</h2><div class="tile hbars">${msets}</div>` : ""}
@@ -2016,31 +2078,34 @@ function viewProgram() {
   </main>`;
 }
 
+const dayKind = (d) => (d.type === "lift" && d.sport ? "both" : d.type);
 function viewDay() {
   const p = programById(q().get("id"));
   const di = +q().get("d");
   if (!p || !p.days[di]) return `${topSub("#/plan", "Plan")}<main><p class="empty">Day not found.</p></main>`;
   const d = p.days[di];
-  const types = [["rest", "Rest"], ["lift", "Lift"], ["cardio", "Cardio"]];
+  const types = [["rest", "Rest"], ["lift", "Lift"], ["cardio", "Sport"], ["both", "Both"]];
   let body = "";
+  const c = sportOf(d);
+  if (c) {
+    const opts = Object.values(S.library).filter((e) => e.type === "cardio");
+    body = `<div class="tile form"><div class="frow col"><span>Sport</span><div class="chips">${opts.map((e) => `<button class="chip${c.ex === e.id ? " on" : ""}" onclick="A.dayCardio('${p.id}',${di},'ex','${e.id}')">${esc(e.name)}</button>`).join("")}<button class="chip" onclick="A.newSport('${p.id}',${di})">${I.plus}New sport</button></div></div>
+      ${isTimed(c.ex) ? `<label class="frow"><span>Target time (min)</span><input id="sport-target" type="text" inputmode="numeric" value="${+c.min || 60}" onchange="A.dayCardio('${p.id}',${di},'min',this.value)"></label>`
+        : `<label class="frow"><span>Target distance (km)</span><input id="sport-target" type="text" inputmode="decimal" value="${num(+c.km || 5)}" onchange="A.dayCardio('${p.id}',${di},'km',this.value)"></label>`}</div>`;
+  }
   if (d.type === "lift") {
-    body = `<div class="erows">${d.items.map((x, i) => `<div class="erow">
+    body += `<div class="erows">${d.items.map((x, i) => `<div class="erow">
         <div class="erow-top"><span class="erow-n">${esc(S.library[x.ex]?.name || x.ex)}</span>
           <span class="erow-tools"><button class="ib" onclick="A.moveItem('${p.id}',${di},${i},-1)" aria-label="Move up" ${i === 0 ? "disabled" : ""}>${I.chevUp}</button><button class="ib" onclick="A.moveItem('${p.id}',${di},${i},1)" aria-label="Move down" ${i === d.items.length - 1 ? "disabled" : ""}>${I.chevDown}</button><button class="ib" onclick="A.removeItem('${p.id}',${di},${i})" aria-label="Remove">${I.x}</button></span></div>
         <div class="erow-f"><label class="fld sm"><span>Series</span><input type="text" inputmode="numeric" value="${x.sets}" onchange="A.itemField('${p.id}',${di},${i},'sets',this.value)"></label><span class="times">×</span><label class="fld sm"><span>Reps</span><input type="text" inputmode="numeric" value="${rangeOf(x).min}" aria-label="Fewest reps" onchange="A.itemField('${p.id}',${di},${i},'min',this.value)"></label><span class="times">to</span><label class="fld sm"><span>&nbsp;</span><input type="text" inputmode="numeric" value="${x.reps}" aria-label="Most reps" onchange="A.itemField('${p.id}',${di},${i},'reps',this.value)"></label></div>
       </div>`).join("") || `<p class="empty">No exercises yet.</p>`}</div>
       <button class="add-row" onclick="A.openLibrary('day','${p.id}',${di})">${I.plus}Add exercise</button>`;
-  } else if (d.type === "cardio") {
-    const c = d.cardio || { ex: "run", km: 5 };
-    const opts = Object.values(S.library).filter((e) => e.type === "cardio");
-    body = `<div class="tile form"><div class="frow col"><span>Activity</span><div class="chips">${opts.map((e) => `<button class="chip${c.ex === e.id ? " on" : ""}" onclick="A.dayCardio('${p.id}',${di},'ex','${e.id}')">${esc(e.name)}</button>`).join("")}</div></div>
-      <label class="frow"><span>Target distance (km)</span><input type="text" inputmode="decimal" value="${num(c.km || 0)}" onchange="A.dayCardio('${p.id}',${di},'km',this.value)"></label></div>`;
-  } else {
+  } else if (d.type === "rest") {
     body = `<p class="muted">Rest day. Recovery is where the strength shows up.</p>`;
   }
   return `${topSub(`#/program?id=${p.id}`, p.name)}<main class="day-edit">
     <h1 class="page-title">${D.DAYS_LONG[di]}</h1>
-    <div class="seg wide">${types.map(([k, l]) => `<button class="${d.type === k ? "on" : ""}" onclick="A.dayType('${p.id}',${di},'${k}')">${l}</button>`).join("")}</div>
+    <div class="seg wide">${types.map(([k, l]) => `<button class="${dayKind(d) === k ? "on" : ""}" onclick="A.dayType('${p.id}',${di},'${k}')">${l}</button>`).join("")}</div>
     ${d.type !== "rest" ? `<label class="frow solo"><span>Name</span><input type="text" value="${esc(d.label)}" onchange="A.dayLabel('${p.id}',${di},this.value)"></label>` : ""}
     ${body}</main>`;
 }
@@ -2052,13 +2117,13 @@ function viewLibrary() {
   const groups = (g === "All" ? GROUPS : [g]).map((grp) => {
     const rows = list.filter((e) => e.group === grp);
     if (!rows.length) return "";
-    return `<h2 class="sec">${grp}</h2><div class="list">${rows.map((e) => {
+    return `<h2 class="sec">${groupName(grp)}</h2><div class="list">${rows.map((e) => {
       const b = bestOf(e.id);
       return `<a class="lrow-link" href="#/exercise?id=${e.id}&from=library"><span><b>${esc(e.name)}</b>${e.custom ? `<em class="badge">Yours</em>` : ""}</span><span class="muted">${b ? kg(b.weight) : ""}</span>${I.right}</a>`;
     }).join("")}</div>`;
   }).join("");
   return `${topSub("#/plan", "Plan")}<main class="library"><div class="t-row"><h1 class="page-title">Exercises</h1><button class="btn sm" onclick="A.newExerciseSheet()">${I.plus}New</button></div>
-    <div class="chips scroll">${["All", ...GROUPS].map((x) => `<a class="chip${x === g ? " on" : ""}" href="#/library?g=${x}">${x}</a>`).join("")}</div>
+    <div class="chips scroll">${["All", ...GROUPS].map((x) => `<a class="chip${x === g ? " on" : ""}" href="#/library?g=${x}">${groupName(x)}</a>`).join("")}</div>
     ${groups}</main>`;
 }
 
@@ -2078,12 +2143,15 @@ function libraryResults(qs, mode) {
   const row = ({ e, via }) => `<button class="res${added.has(e.id) ? " added" : ""}" onclick="A.pickExercise('${e.id}')"><span class="res-i">${added.has(e.id) ? I.check : I.plus}</span><span><b>${esc(e.name)}</b><small>${esc(e.group)}${via ? `, ${esc(via)}` : ""}${e.custom ? ", yours" : ""}</small></span></button>`;
   if (!typed) return found.map(row).join("") || `<p class="empty">No match.</p>`;
   const exact = Object.values(S.library).some((e) => [e.name, ...(ALIASES[e.id] || [])].some((x) => nameScore(typed, x) === 6));
-  const g = guessExercise(typed);
+  const g = guessExercise(typed, true);
   const create = exact ? "" : `<button class="res create" onclick="A.createAndAdd()"><span class="res-i">${I.plus}</span><span><b>Create “${esc(typed)}”</b><small>${esc(g.group)}${g.type === "bodyweight" ? ", bodyweight" : ""}. Change it later in Exercises.</small></span></button>`;
   // Good matches come before Create, so a typo doesn't end up as a second copy of the same exercise
   const good = found.filter((x) => x.score >= 2), rest = found.filter((x) => x.score < 2);
   const guessed = good.length && good[0].score === 2 ? `<p class="hint">No match for “${esc(typed)}”. Closest:</p>` : "";
-  return guessed + good.map(row).join("") + create + rest.map(row).join("") || `<p class="empty">No match.</p>`;
+  // Sports are planned per day, not among the lifts
+  const sport = !good.length && typed.length > 2 && Object.values(S.library).find((e) => e.type === "cardio" && [e.name, ...(ALIASES[e.id] || [])].some((x) => nameScore(typed, x) >= 5));
+  const sportHint = sport ? `<p class="hint">${esc(sport.name)} is a sport. To add it, set the day to Sport or Both in your program.</p>` : "";
+  return sportHint + guessed + good.map(row).join("") + create + rest.map(row).join("") || `<p class="empty">No match.</p>`;
 }
 
 /* ---------------- Exercise detail ---------------- */
@@ -2107,7 +2175,7 @@ function viewExercise() {
   const change = series.length >= 2 ? (metric === "e" ? series[series.length - 1].e1rm - series[0].e1rm : series[series.length - 1].weight - series[0].weight) : null;
   const hist = [...all].reverse().slice(0, 12).map((x) => `<li><span>${esc(D.short(x.date))}</span><span>${repsLabel(x)}</span><b>${x.weight ? kg(x.weight) : "BW"}</b><span class="hm-s">${x.done ? I.check : I.x}</span></li>`).join("");
   return `${topSub(back[0], back[1], `<button class="ib" onclick="A.editExerciseSheet('${id}')" aria-label="Edit exercise">${I.edit}</button>`)}<main class="exd">
-    <p class="eyebrow">${esc(e.group)}${e.custom ? ", added by you" : ""}</p><h1 class="page-title">${esc(e.name)}</h1>
+    <p class="eyebrow">${esc(groupName(e.group))}${e.custom ? ", added by you" : ""}</p><h1 class="page-title">${esc(e.name)}</h1>
     ${sg ? `<div class="tile next-s"><p class="eyebrow">${occ ? `Next: ${esc(D.rel(occ.date))}` : "Next time"}</p><p class="big-n sm">${sg.weight != null ? (sg.weight ? kg(sg.weight) : "Bodyweight") : "Your call"} ${chipFor(sg)}</p><p class="muted">${sg.targets ? `Aim for ${sg.targets.join(", ")} reps. ` : ""}${esc(sg.why)}</p></div>` : ""}
     ${e.type !== "cardio" ? `<div class="tile">
       <div class="t-row"><div class="seg sm">${[["w", "Top weight"], ["e", "Est. 1RM"]].map(([k, l]) => `<a class="${metric === k ? "on" : ""}" href="${base}&range=${range}&m=${k}">${l}</a>`).join("")}</div></div>
@@ -2174,8 +2242,8 @@ function viewProgress() {
 /* ---------------- History ---------------- */
 function sessionSummary(s) {
   if (s.type === "missed") return "Missed";
-  if (s.type === "cardio") return `${num(s.cardio.km)} km in ${s.cardio.min || "?"} min`;
-  return `${plural(s.items.length, "exercise")}, ${fmtK(sessionVolume(s))} kg`;
+  if (s.type === "cardio") return sportDone(s.cardio);
+  return `${s.cardio ? `${s.cardio.name} ${sportDone(s.cardio)}, ` : ""}${plural(s.items.length, "exercise")}, ${fmtK(sessionVolume(s))} kg`;
 }
 function viewHistory() {
   const date = q().get("date");
@@ -2184,9 +2252,9 @@ function viewHistory() {
     if (!s) return `${topSub("#/history", "Previous workouts")}<main><p class="empty">No log for ${esc(D.long(date))}.</p><a class="btn" href="#/log?date=${date}">Log it now</a></main>`;
     const p = programById(s.programId);
     let body = "";
-    if (s.type === "lift") body = `<ul class="hist wide">${s.items.map((i) => `<li><span class="hn">${esc(i.name)}</span><span>${repsLabel({ sets: i.sets, reps: i.reps, setReps: setRepsOf(i) })}${i.tag ? ` ${esc(i.tag)}` : ""}${i.deload ? " (deload)" : ""}</span><b>${+i.weight ? kg(+i.weight) : "BW"}</b><span class="hm-s">${i.done !== false ? I.check : I.x}</span></li>`).join("")}</ul>`;
-    else if (s.type === "cardio") body = `<div class="stats3 tile"><div><small>Distance</small><b>${num(s.cardio.km)} km</b></div><div><small>Time</small><b>${s.cardio.min || "—"} min</b></div><div><small>Pace</small><b>${s.cardio.km && s.cardio.min ? `${Math.floor(s.cardio.min / s.cardio.km)}:${String(Math.round(((s.cardio.min / s.cardio.km) % 1) * 60)).padStart(2, "0")}` : "—"}</b></div></div>`;
-    else body = `<p class="muted">Marked as missed.</p>`;
+    if (s.cardio) body = `<div class="stats3 tile">${s.type === "lift" ? `<div><small>Sport</small><b>${esc(s.cardio.name)}</b></div>` : ""}${+s.cardio.km ? `<div><small>Distance</small><b>${num(+s.cardio.km)} km</b></div>` : ""}<div><small>Time</small><b>${s.cardio.min || "—"} min</b></div>${+s.cardio.km && s.type !== "lift" ? `<div><small>Pace</small><b>${paceOf(s.cardio) || "—"}</b></div>` : ""}</div>`;
+    if (s.type === "lift") body += `<ul class="hist wide">${s.items.map((i) => `<li><span class="hn">${esc(i.name)}</span><span>${repsLabel({ sets: i.sets, reps: i.reps, setReps: setRepsOf(i) })}${i.tag ? ` ${esc(i.tag)}` : ""}${i.deload ? " (deload)" : ""}</span><b>${+i.weight ? kg(+i.weight) : "BW"}</b><span class="hm-s">${i.done !== false ? I.check : I.x}</span></li>`).join("")}</ul>`;
+    if (s.type === "missed") body = `<p class="muted">Marked as missed.</p>`;
     return `${topSub("#/history", "Previous workouts")}<main><p class="eyebrow">${esc(D.long(date))}${p ? `, ${esc(p.name)}` : ""}</p><h1 class="page-title">${esc(s.label || "Session")}</h1>
       ${s.effort && s.type !== "missed" ? `<p class="muted">Felt ${esc(s.effort)}.</p>` : ""}${body}
       <div class="stack"><a class="btn" href="#/log?date=${date}">Edit this log</a></div></main>`;
@@ -2806,8 +2874,20 @@ const A = {
     touch();
   },
   setEffort(e) { S.draft.effort = e; touch(); render(true); },
-  setCardio(f, v) { S.draft.cardio[f] = toNum(v); touch(); render(true); },
-  bumpCardio(f, d) { const c = S.draft.cardio; c[f] = Math.max(0, Math.round(((+c[f] || 0) + d) * 10) / 10); touch(); render(true); },
+  setCardio(f, v) { S.draft.cardio[f] = toNum(v); touch(); A._paintSport(); },
+  tickSport() {
+    const c = S.draft.cardio, b = document.querySelector("#row-s .tick");
+    c.ok = !c.ok; touch();
+    b.classList.toggle("on", c.ok); b.setAttribute("aria-pressed", c.ok);
+    document.getElementById("save-n").textContent = tickCount();
+  },
+  bumpCardio(f, d) { const c = S.draft.cardio; c[f] = Math.max(0, Math.round(((+c[f] || 0) + d) * 10) / 10); touch(); A._paintSport(); },
+  /* In place, not by redrawing: a redraw between pressing and letting go would swallow the tap */
+  _paintSport() {
+    const c = S.draft.cardio, pace = document.getElementById("pace");
+    ["km", "min"].forEach((f) => { const el = document.getElementById(`sp-${f}`); if (el) el.value = c[f]; });
+    if (pace) pace.textContent = paceText(c);
+  },
   saveSession() {
     const dr = S.draft;
     // read inputs once more in case onchange hasn't fired (iOS keeps focus)
@@ -2817,30 +2897,33 @@ const A = {
       it.setReps.forEach((_, k) => { const el = document.getElementById(`r-${i}-${k}`); if (el) it.setReps[k] = Math.max(0, toInt(el.value)); });
       A._recalc(it);
     });
-    const open = dr.type === "lift" ? dr.items.filter((i) => !i.ok).length : 0, n = dr.type === "lift" ? dr.items.length : 0;
+    const list = tickables(dr), n = list.length, open = list.filter((i) => !i.ok).length;
     if (!open) { A.finishSave(); return; }
     saveState();
     openSheet(open === n
-      ? `<div class="sheet-head"><h2>Nothing is ticked yet</h2></div><p class="muted">Did you do the whole session with the weights and reps shown?</p>
+      ? `<div class="sheet-head"><h2>Nothing is ticked yet</h2></div><p class="muted">Did you do the whole session as shown?</p>
         <div class="stack"><button class="btn primary" onclick="A.finishSave(true)">Yes, save all ${n}</button><button class="btn ghost" onclick="A.closeSheet()">Keep going</button></div>`
-      : `<div class="sheet-head"><h2>${open === 1 ? "1 exercise isn't ticked" : `${open} exercises aren't ticked`}</h2></div><p class="muted">${esc(dr.items.filter((i) => !i.ok).map((i) => i.name).join(", "))}.</p>
+      : `<div class="sheet-head"><h2>${open === 1 ? "1 exercise isn't ticked" : `${open} exercises aren't ticked`}</h2></div><p class="muted">${esc(list.filter((i) => !i.ok).map((i) => i.name).join(", "))}.</p>
         <div class="stack"><button class="btn primary" onclick="A.finishSave()">Save the ${n - open} ticked</button><button class="btn" onclick="A.finishSave(true)">I did them all</button><button class="btn ghost" onclick="A.closeSheet()">Keep going</button></div>`);
   },
-  /* Logs the ticked exercises, or every one of them */
+  /* Logs what you ticked, or all of it. A day with both stays one log: with lifts it is a lift log that carries the sport */
   finishSave(all) {
     const dr = S.draft;
     closeSheet();
-    if (dr.type === "lift" && !all) dr.items = dr.items.filter((i) => i.ok);
+    const both = dr.type === "lift", c = dr.cardio && (!both || all || dr.cardio.ok) ? dr.cardio : null;
+    const sport = c && { ex: c.ex, name: c.name, km: +c.km || 0, min: +c.min || 0 };
+    if (both && !all) dr.items = dr.items.filter((i) => i.ok);
+    const lifted = both && (dr.items.length || !sport);
     const base = { id: uid(), date: dr.date, programId: dr.programId, label: dr.label, savedAt: D.todayIso() };
     let rec;
-    if (dr.type === "lift") {
-      rec = { ...base, type: "lift", items: dr.items.map((it) => ({ ex: it.ex, name: it.name, sets: it.setReps.length, reps: it.setReps.length ? Math.max(...it.setReps) : 0, setReps: it.setReps.map((r) => +r || 0), targets: it.targets, min: it.min, max: it.max, tag: it.tag || "solid", weight: +it.weight || 0, done: it.done !== false, ...(it.deload ? { deload: true } : {}) })) };
+    if (lifted) {
+      rec = { ...base, type: "lift", ...(sport ? { cardio: sport } : {}), items: dr.items.map((it) => ({ ex: it.ex, name: it.name, sets: it.setReps.length, reps: it.setReps.length ? Math.max(...it.setReps) : 0, setReps: it.setReps.map((r) => +r || 0), targets: it.targets, min: it.min, max: it.max, tag: it.tag || "solid", weight: +it.weight || 0, done: it.done !== false, ...(it.deload ? { deload: true } : {}) })) };
       // Remember stalls: a second one within 8 weeks asks for a new rep range
       dr.items.forEach((it) => { const e = S.library[it.ex]; if (it.s && it.s.kind === "stall" && e) e.stalls = [...new Set([...(e.stalls || []), dr.date])]; });
     } else {
-      rec = { ...base, type: "cardio", effort: dr.effort, cardio: { ex: dr.cardio.ex, name: dr.cardio.name, km: +dr.cardio.km || 0, min: +dr.cardio.min || 0 } };
+      rec = { ...base, type: "cardio", ...(dr.effort ? { effort: dr.effort } : {}), cardio: sport };
     }
-    const prs = dr.type === "lift" ? rec.items.filter((i) => { const b = bestOf(i.ex); return i.done && i.weight > 0 && b && i.weight > b.weight && b.date !== dr.date; }) : [];
+    const prs = lifted ? rec.items.filter((i) => { const b = bestOf(i.ex); return i.done && i.weight > 0 && b && i.weight > b.weight && b.date !== dr.date; }) : [];
     S.sessions = S.sessions.filter((s) => s.date !== dr.date);
     S.sessions.push(rec);
     S.draft = null;
@@ -2887,7 +2970,7 @@ const A = {
     const title = mode === "swap" ? "Swap exercise" : "Add exercise";
     openSheet(`<div class="sheet-head"><h2>${title}</h2><button class="btn sm" onclick="A.closeSheet()">Done</button></div>
       <label class="search">${I.search}<input id="libq" type="text" placeholder="Search, or type a new one" autocomplete="off" oninput="A.libFilter()"></label>
-      <div class="chips scroll" id="libg">${["All", ...GROUPS.filter((g) => g !== "Cardio")].map((g) => `<button class="chip${g === "All" ? " on" : ""}" onclick="A.libGroup('${g}')">${g}</button>`).join("")}</div>
+      <div class="chips scroll" id="libg">${["All", ...LIFT_GROUPS].map((g) => `<button class="chip${g === "All" ? " on" : ""}" onclick="A.libGroup('${g}')">${g}</button>`).join("")}</div>
       <div class="sheet-list" id="libres">${libraryResults("", mode)}</div>`, "tall");
   },
   libFilter() { document.getElementById("libres").innerHTML = libraryResults(document.getElementById("libq").value, A._libMode); },
@@ -2899,7 +2982,7 @@ const A = {
   createAndAdd() {
     const name = document.getElementById("libq").value.trim();
     if (!name) return;
-    const g = guessExercise(name);
+    const g = guessExercise(name, true);
     let id = "c-" + slug(name);
     while (S.library[id]) id += "-2";
     S.library[id] = { id, name, ...g, custom: true };
@@ -2932,36 +3015,49 @@ const A = {
 
   /* exercise create / edit */
   newExerciseSheet() { A.exerciseForm(null); },
+  newSport(pid, di) { A.exerciseForm(null, { pid, di }); },
   editExerciseSheet(id) { A.exerciseForm(id); },
-  exerciseForm(id) {
-    const e = id ? S.library[id] : { name: "", group: "Legs", type: "weights", inc: 2.5 };
-    A._exForm = { ...e };
-    const used = id && S.sessions.some((s) => s.type === "lift" && s.items.some((i) => i.ex === id));
-    const inProg = id && S.programs.some((p) => p.days.some((d) => d.items.some((i) => i.ex === id) || d.cardio?.ex === id));
-    openSheet(`<div class="sheet-head"><h2>${id ? "Edit exercise" : "New exercise"}</h2></div>
-      <label class="frow solo"><span>Name</span><input id="exname" type="text" value="${esc(e.name)}" placeholder="e.g. Hack Squat"></label>
-      <p class="label">Muscle group</p><div class="chips" id="exg">${GROUPS.map((g) => `<button class="chip${e.group === g ? " on" : ""}" onclick="A.exPick('group','${g}',this)">${g}</button>`).join("")}</div>
-      <p class="label">Type</p><div class="chips" id="ext">${[["weights", "Weights"], ["bodyweight", "Bodyweight"], ["cardio", "Cardio"]].map(([k, l]) => `<button class="chip${e.type === k ? " on" : ""}" onclick="A.exPick('type','${k}',this)">${l}</button>`).join("")}</div>
-      <p class="label">Weight jump when you progress</p><div class="chips" id="exi">${[1, 2, 2.5, 5].map((n) => `<button class="chip${e.inc === n ? " on" : ""}" onclick="A.exPick('inc',${n},this)">${n} kg</button>`).join("")}</div>
-      <div class="stack"><button class="btn primary" onclick="A.saveExercise('${id || ""}')">${id ? "Save changes" : "Create exercise"}</button>
+  exerciseForm(id, forDay) { // forDay: a new sport, chosen for that day of a program
+    const e = id ? S.library[id] : forDay ? { name: "", group: "Cardio", type: "cardio", inc: 0, by: "time" } : { name: "", group: "Legs", type: "weights", inc: 2.5 };
+    A._exForm = { ...e }; A._exDay = forDay || null;
+    const sport = e.type === "cardio", off = (x) => (x ? "" : " hidden");
+    const used = id && S.sessions.some((s) => s.cardio?.ex === id || (s.type === "lift" && s.items.some((i) => i.ex === id)));
+    const inProg = id && S.programs.some((p) => p.days.some((d) => d.items.some((i) => i.ex === id) || d.cardio?.ex === id || d.sport?.ex === id));
+    openSheet(`<div class="sheet-head"><h2>${forDay ? "New sport" : id ? "Edit exercise" : "New exercise"}</h2></div>
+      <label class="frow solo"><span>Name</span><input id="exname" type="text" value="${esc(e.name)}" placeholder="e.g. ${forDay ? "Surf" : "Hack Squat"}"></label>
+      ${forDay ? "" : `<p class="label">Type</p><div class="chips" id="ext">${[["weights", "Weights"], ["bodyweight", "Bodyweight"], ["cardio", "Sport"]].map(([k, l]) => `<button class="chip${e.type === k ? " on" : ""}" onclick="A.exPick('type','${k}',this)">${l}</button>`).join("")}</div>
+      <div class="ex-lift"${off(!sport)}><p class="label">Muscle group</p><div class="chips" id="exg">${LIFT_GROUPS.map((g) => `<button class="chip${e.group === g ? " on" : ""}" onclick="A.exPick('group','${g}',this)">${g}</button>`).join("")}</div>
+      <p class="label">Weight jump when you progress</p><div class="chips" id="exi">${[1, 2, 2.5, 5].map((n) => `<button class="chip${e.inc === n ? " on" : ""}" onclick="A.exPick('inc',${n},this)">${n} kg</button>`).join("")}</div></div>`}
+      <div class="ex-sport"${off(sport)}><p class="label">What do you log?</p><div class="chips" id="exby">${[["time", "Time only"], ["dist", "Distance and time"]].map(([k, l]) => `<button class="chip${(e.by || "dist") === k ? " on" : ""}" onclick="A.exPick('by','${k}',this)">${l}</button>`).join("")}</div></div>
+      <div class="stack"><button class="btn primary" onclick="A.saveExercise('${id || ""}')">${id ? "Save changes" : forDay ? "Create sport" : "Create exercise"}</button>
       ${id && e.custom && !used && !inProg ? `<button class="link danger" onclick="A.deleteExercise('${id}')">Delete exercise</button>` : ""}</div>`);
   },
   exPick(field, val, el) {
     A._exForm[field] = val;
     el.parentElement.querySelectorAll(".chip").forEach((c) => c.classList.remove("on"));
     el.classList.add("on");
+    if (field !== "type") return;
+    document.querySelector(".ex-lift").hidden = val === "cardio";
+    document.querySelector(".ex-sport").hidden = val !== "cardio";
   },
   saveExercise(id) {
     const name = document.getElementById("exname").value.trim();
     if (!name) { toast("Give it a name"); return; }
-    const f = A._exForm;
+    const f = A._exForm, sport = f.type === "cardio";
+    const data = { name, type: f.type, group: sport ? "Cardio" : f.group === "Cardio" ? "Legs" : f.group, inc: sport ? 0 : f.inc || 2.5, ...(sport && f.by === "time" ? { by: "time" } : {}) };
     if (id) {
-      Object.assign(S.library[id], { name, group: f.group, type: f.type, inc: f.type === "cardio" ? 0 : f.inc });
-      S.sessions.forEach((s) => s.type === "lift" && s.items.forEach((i) => { if (i.ex === id) i.name = name; }));
+      const e = S.library[id];
+      if (!data.by) delete e.by;
+      Object.assign(e, data);
+      S.sessions.forEach((s) => {
+        if (s.type === "lift") s.items.forEach((i) => { if (i.ex === id) i.name = name; });
+        if (s.cardio?.ex === id) s.cardio.name = name;
+      });
     } else {
       let nid = "c-" + slug(name);
       while (S.library[nid]) nid += "-2";
-      S.library[nid] = { id: nid, name, group: f.group, type: f.type, inc: f.type === "cardio" ? 0 : f.inc, custom: true };
+      S.library[nid] = { id: nid, ...data, custom: true };
+      if (A._exDay) A.dayCardio(A._exDay.pid, A._exDay.di, "ex", nid);
     }
     persist(id ? "Exercise updated" : `Created ${name}`);
     closeSheet(); render(true);
@@ -2984,7 +3080,7 @@ const A = {
   },
   progField(id, f, v) {
     const p = programById(id);
-    if (f === "weeks") { p.weeks = +v; delete p.end; }
+    if (f === "weeks") { const parked = isParked(p); p.weeks = +v; if (!parked) delete p.end; }
     else if (f === "start") { if (!v) return; p.start = v; delete p.end; }
     else p[f] = String(v).trim() || p[f];
     persist("Saved"); render(true);
@@ -3009,16 +3105,32 @@ const A = {
     });
   },
   dayType(pid, di, type) {
-    const d = programById(pid).days[di];
-    d.type = type;
-    if (type === "lift" && (!d.label || d.label === "Rest" || d.label.includes("Run"))) d.label = `Day ${di + 1}`;
-    if (type === "cardio") { d.cardio = d.cardio || { ex: "run", km: 5 }; if (!d.label || d.label === "Rest" || d.label.startsWith("Day")) d.label = "5K Run"; }
-    if (type === "rest") d.label = "Rest";
-    d.items = d.items || [];
+    const d = programById(pid).days[di], c = sportOf(d) || d.cardio || { ex: "run", km: 5 };
+    A._relabel(d, di, () => {
+      d.type = type === "both" ? "lift" : type;
+      d.items = d.items || [];
+      delete d.sport;
+      d.cardio = c; // remembered, also on a lift or rest day
+      if (type === "both") { d.sport = c; delete d.cardio; }
+    });
     persist(); render(true);
   },
+  /* Days name themselves after what's in them until you type a name of your own */
+  _autoLabel(d, di) {
+    const c = sportOf(d), sport = c && (c.ex === "run" ? `${num(+c.km || 5)}K Run` : sportName(c.ex));
+    return d.type === "rest" ? "Rest" : d.type === "cardio" ? sport : c ? `${sport} + Lift` : `Day ${di + 1}`;
+  },
+  _relabel(d, di, change) {
+    const auto = !d.label || d.label === "Rest" || d.label === A._autoLabel(d, di) || (d.type === "cardio" && d.label.includes("Run") && sportOf(d).ex === "run");
+    change();
+    if (auto || d.type === "rest") d.label = A._autoLabel(d, di);
+  },
   dayLabel(pid, di, v) { programById(pid).days[di].label = v.trim() || programById(pid).days[di].label; persist("Saved"); },
-  dayCardio(pid, di, f, v) { const d = programById(pid).days[di]; d.cardio = d.cardio || { ex: "run", km: 5 }; d.cardio[f] = f === "km" ? toNum(v) || 0 : v; persist("Saved"); render(true); },
+  dayCardio(pid, di, f, v) {
+    const d = programById(pid).days[di];
+    A._relabel(d, di, () => { d[d.type === "lift" ? "sport" : "cardio"] = { ...sportOf(d), [f]: f === "ex" ? v : toNum(v) || (f === "km" ? 5 : 60) }; });
+    persist("Saved"); render(true);
+  },
   itemField(pid, di, i, f, v) {
     const it = programById(pid).days[di].items[i];
     if (f !== "sets" && it.min == null) it.min = rangeOf(it).min;

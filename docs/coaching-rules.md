@@ -53,7 +53,7 @@ After each session, the app checks the working sets against these rules in order
 
 - More than 21 days since the exercise was last done: drop 10% and target the bottom of the range.
 - 13 to 21 days since: repeat the last session's weight and reps.
-- Fewer than 60% of scheduled sessions done in the last 14 days, with 2 or more missed: repeat the last session's weight and reps.
+- Fewer than 60% of scheduled lifting sessions done in the last 14 days, with 2 or more missed: repeat the last session's weight and reps. Sports don't count here, done or missed: a cancelled padel match never holds your weights. On a day with both, only the lifting counts.
 - A scheduled session more than 2 days old with no log counts as missed.
 
 ## Weight increments

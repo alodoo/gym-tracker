@@ -1,6 +1,6 @@
 # Gym tracker
 
-Personal gym and food tracker (PWA, v1.5). Plain HTML, CSS and JavaScript, no build step.
+Personal gym and food tracker (PWA, v1.6). Plain HTML, CSS and JavaScript, no build step.
 
 On iPhone: open https://alodoo.github.io/gym-tracker/ in Safari, then Share > Add to Home Screen.
 
@@ -13,7 +13,7 @@ Works offline and without an account. After signing in with Google or email, tra
 
 ```sh
 node --test tests/coach.test.mjs      # the coach against its rules
-python3 tests/app_test.py             # workout screen, search, touch, opening offline, updates
+python3 tests/app_test.py             # workout screen, sports, search, touch, opening offline, updates
 
 python3 -m http.server 8124 &         # the sync tests need the site on port 8124
 python3 tests/sync_test.py            # several phones against a simulated Supabase
@@ -22,6 +22,13 @@ python3 tests/sync_test.py            # several phones against a simulated Supab
 The Python tests need Playwright with Chromium.
 
 ## Changes
+
+**1.6**
+- A day can have lifting, a sport or both, saved together as one log.
+- New sports: hiking, padel, tennis, football and basketball, or add your own. Each is logged by distance and time, or by time only.
+- Your weights only depend on lifting days. A skipped run or match no longer holds them back.
+- An open day follows changes to the program until you type something in it.
+- A program can be saved without being scheduled.
 
 **1.5**
 - Exercises start unticked. Tick one when it's done, or tap how the last set felt. Save asks about anything left unticked.

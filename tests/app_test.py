@@ -118,7 +118,7 @@ with sync_playwright() as p:
     save()
     ok("everything ticked: saves straight away", len(rec(g, d)["items"]) == n and g.evaluate("location.hash") == "#/home")
     g, d, n = workout()
-    g.evaluate("S.draft.items.forEach(i => delete i.ok); S.draft.items[0].weight = 99; writeState()"); g.reload(); g.wait_for_timeout(300)
+    g.evaluate("S.draft.items.forEach(i => delete i.ok); delete S.draft.touched; S.draft.items[0].weight = 99; writeState()"); g.reload(); g.wait_for_timeout(300)
     ok("a workout begun in v1.4 opens unticked with its numbers", g.locator(".tick.on").count() == 0 and g.input_value("#w-0") == "99")
 
     # ---------- Mark as missed ----------
@@ -162,7 +162,139 @@ with sync_playwright() as p:
     ok("exact name: no Create", not any("Create" in x for x in find("bench press")))
     ok("Spanish names aren't written into your data", g.evaluate("JSON.stringify(S.library).includes('entadilla')") is False)
 
+    # ---------- Sports and days with both ----------
+    def week(today, tomorrow="{ type: 'cardio', label: 'Padel', items: [], cardio: { ex: 'padel', min: 90 } }", width=390):
+        """A program that starts today, with these two days and rest after them"""
+        g = phone(width)
+        g.evaluate("""([a, b]) => { S = freshState(); const t = D.todayIso(), day = (x) => new Function('return ' + x)();
+            const days = [0,1,2,3,4,5,6].map(() => ({ type: 'rest', label: 'Rest', items: [] }));
+            days[D.wd(t)] = day(a); days[D.wd(D.addIso(t, 1))] = day(b);
+            S.programs = [{ id: 'mix', name: 'Mix', start: t, weeks: 0, days, createdAt: t }]; saveState(); location.hash = '#/home'; render() }""", [today, tomorrow])
+        g.wait_for_timeout(150)
+        return g, g.evaluate("D.todayIso()")
+    BOTH = "{ type: 'lift', label: 'Run + Arms', sport: { ex: 'run', km: 5 }, items: [{ ex: 'hammer-curls', sets: 3, min: 10, reps: 15 }, { ex: 'skull-crushers', sets: 3, min: 10, reps: 15 }] }"
+
+    # the program editor
+    g = phone(); g.evaluate("A.startMine()"); g.evaluate("A.createProgram('blank', D.nextMonday(D.todayIso()))"); g.wait_for_timeout(150)
+    pid = g.evaluate("S.programs[1].id"); day = lambda i: g.evaluate("i => S.programs[1].days[i]", i)
+    seg = lambda t: (g.locator(".seg.wide").get_by_text(t, exact=True).click(), g.wait_for_timeout(100))
+    chip = lambda t: (g.locator("main .chips").get_by_text(t, exact=True).click(), g.wait_for_timeout(100))
+    go(g, f"#/day?id={pid}&d=1")
+    ok("a day can be rest, lift, sport or both", g.locator(".seg.wide > *").all_inner_texts() == ["Rest", "Lift", "Sport", "Both"], g.locator(".seg.wide > *").all_inner_texts())
+    seg("Both")
+    offered = g.locator("main .chips .chip").all_inner_texts()
+    ok("the sports are there", {"Run", "Bike", "Swim", "Walk", "Padel", "Tennis", "Football", "Basketball", "Hiking"} <= set(offered), offered)
+    ok("both: a sport and exercises", g.get_by_text("Target distance (km)").count() == 1 and g.get_by_text("Add exercise").count() == 1)
+    chip("Padel")
+    ok("padel is planned by time only", g.get_by_text("Target time (min)").count() == 1 and g.get_by_text("Target distance (km)").count() == 0)
+    g.locator("#sport-target").fill("75"); g.locator("#sport-target").blur(); g.wait_for_timeout(100)
+    ok("and the time is saved", day(1)["type"] == "lift" and day(1)["sport"]["ex"] == "padel" and day(1)["sport"]["min"] == 75, day(1))
+    g.get_by_text("Add exercise").click(); g.wait_for_timeout(150); g.fill("#libq", "hammer"); g.locator("#libres .res").first.click(); g.evaluate("A.closeSheet()"); g.wait_for_timeout(100)
+    seg("Sport")
+    ok("sport only: named after the sport", day(1)["type"] == "cardio" and day(1)["cardio"]["min"] == 75 and day(1)["label"] == "Padel" and g.get_by_text("Add exercise").count() == 0, day(1))
+    seg("Both"); ok("going back to both keeps sport and exercises", day(1)["sport"]["min"] == 75 and len(day(1)["items"]) == 1, day(1))
+    seg("Lift"); ok("lift only: the sport is out of the plan", "sport" not in day(1) and len(day(1)["items"]) == 1, day(1))
+    seg("Both"); ok("and comes back with its time", day(1)["sport"].get("min") == 75, day(1))
+    g.fill(".frow.solo input", "Court day"); g.locator(".frow.solo input").blur(); chip("Tennis")
+    ok("your own name for the day stays", day(1)["label"] == "Court day" and day(1)["sport"]["ex"] == "tennis", day(1))
+    go(g, f"#/day?id={pid}&d=2"); seg("Sport"); ok("a new sport day is a 5K run", day(2)["label"] == "5K Run" and day(2)["cardio"]["km"] == 5, day(2))
+    g.get_by_text("New sport").click(); g.wait_for_timeout(150)
+    ok("new sport: no muscles or weights asked", "Muscle group" not in g.locator("#sheet-root").inner_text() and "Weight jump" not in g.locator("#sheet-root").inner_text(), g.locator("#sheet-root").inner_text())
+    g.fill("#exname", "Surf"); g.get_by_role("button", name="Create sport").click(); g.wait_for_timeout(150)
+    ok("new sport is created and chosen", day(2)["cardio"]["ex"] == "c-surf" and day(2)["label"] == "Surf" and g.evaluate("S.library['c-surf'].type + S.library['c-surf'].by") == "cardiotime", day(2))
+    go(g, f"#/program?id={pid}"); txt = g.locator(".drows").inner_text()
+    ok("the week shows what each day has", "Tennis, 75 min + 1 exercise" in txt and "Surf, 60 min" in txt, txt)
+    go(g, "#/library?g=Cardio"); ok("the library calls them sports", "Sports" in g.inner_text("main") and "Padel" in g.inner_text("main") and "Cardio" not in g.inner_text("main"))
+    g.get_by_role("button", name="New").first.click(); g.wait_for_timeout(100); g.locator("#ext").get_by_text("Sport").click()
+    ok("choosing Sport as the type swaps the questions", g.locator("#exg").is_hidden() and g.locator("#exi").is_hidden() and g.locator("#exby").is_visible())
+    g.locator("#ext").get_by_text("Weights").click(); ok("and back", g.locator("#exg").is_visible() and g.locator("#exby").is_hidden())
+    g.evaluate("A.closeSheet()")
+
+    # a day with both
+    g, t = week(BOTH)
+    hero = g.inner_text(".hero"); ok("home shows the run and the lifts", "Run" in hero and "5 km" in hero and "Hammer Curls" in hero and "2 exercises" in hero, hero)
+    go(g, f"#/log?date={t}")
+    ok("the workout has the run and both lifts", g.locator(".lrow").count() == 3 and "0 of 3" in g.inner_text(".savebar"), g.locator(".savebar").inner_text())
+    type_into(g, "#sp-min", "29"); iphone_tap(g, "#row-s .tick")
+    ok("typed time survives ticking the run", g.input_value("#sp-min") == "29" and g.evaluate("[S.draft.cardio.min, S.draft.cardio.ok].join()") == "29,true" and "1 of 3" in g.inner_text(".savebar"), g.inner_text(".savebar"))
+    ok("shows the pace", "5:48 per km" in g.inner_text("#row-s"), g.inner_text("#row-s"))
+    save()
+    ok("asks about the lifts", "2 exercises aren't ticked" in sheet() and "Hammer Curls" in sheet(), sheet())
+    g.get_by_role("button", name="Save the 1 ticked").click(); g.wait_for_timeout(200); r = rec(g, t)
+    ok("only the run is saved", r["type"] == "cardio" and r["cardio"]["km"] == 5 and r["cardio"]["min"] == 29 and "ok" not in r["cardio"], r)
+    go(g, f"#/log?date={t}")
+    ok("later the same day: the run is ticked, the lifts are waiting", g.locator("#row-s .tick.on").count() == 1 and g.locator(".tick.on").count() == 1 and g.locator(".lrow").count() == 3, g.locator(".tick.on").count())
+    for i in (0, 1): type_into(g, f"#w-{i}", "12.5"); g.locator(f"#row-{i} .tick").click()
+    save(); r = rec(g, t)
+    ok("one log with everything", r["type"] == "lift" and [i["weight"] for i in r["items"]] == [12.5, 12.5] and r["cardio"]["min"] == 29 and g.evaluate("S.sessions.length") == 1, r)
+    go(g, f"#/history?date={t}"); txt = g.inner_text("main"); ok("history shows the run and the lifts", "5 km" in txt and "29 min" in txt and "Hammer Curls" in txt, txt)
+    go(g, "#/history"); txt = g.inner_text("main"); ok("and sums them up in the list", "2 exercises" in txt and "5 km in 29 min" in txt, txt)
+    go(g, f"#/log?date={t}"); g.locator("#row-s .tick").click(); save(); g.get_by_role("button", name="Save the 2 ticked").click(); g.wait_for_timeout(200)
+    ok("the run can be taken out of the log", "cardio" not in rec(g, t) and len(rec(g, t)["items"]) == 2, rec(g, t))
+    g, t = week(BOTH); go(g, f"#/log?date={t}"); type_into(g, "#sp-km", "7"); g.locator("#row-s .tick").click(); go(g, "#/home"); g.reload(); g.wait_for_timeout(300); go(g, f"#/log?date={t}")
+    ok("a half-finished run survives closing the app", g.input_value("#sp-km") == "7" and g.locator("#row-s .tick.on").count() == 1)
+    g, t = week("{ type: 'lift', label: 'Arms', cardio: { ex: 'run', km: 5 }, items: [{ ex: 'hammer-curls', sets: 3, min: 10, reps: 15 }] }"); go(g, f"#/log?date={t}")
+    ok("a lift day that was once a run stays a lift day", g.locator("#row-s").count() == 0 and "0 of 1" in g.inner_text(".savebar"))
+
+    # sports measured by time
+    g, t = week("{ type: 'cardio', label: 'Padel', items: [], cardio: { ex: 'padel', min: 90 } }")
+    ok("home shows the minutes", "Padel, 90 min" in g.inner_text(".hero") and "km" not in g.inner_text(".hero"), g.inner_text(".hero"))
+    go(g, f"#/log?date={t}"); txt = g.inner_text("main")
+    ok("padel asks for time, not distance", "Distance" not in txt and "per km" not in txt and g.get_by_label("Time in minutes").input_value() == "90", txt)
+    save(); r = rec(g, t); ok("padel is saved with its time", r["type"] == "cardio" and r["cardio"]["ex"] == "padel" and r["cardio"]["min"] == 90, r)
+    go(g, "#/history"); txt = g.inner_text("main"); ok("history shows minutes only", "90 min" in txt and "km" not in txt, txt)
+    go(g, f"#/history?date={t}"); ok("also inside", "km" not in g.inner_text("main") and "90 min" in g.inner_text("main"), g.inner_text("main"))
+
+    # your weights don't depend on sports
+    g = phone(); held = g.evaluate("""() => { const t = D.todayIso(), start = D.addIso(D.monday(t), -21), out = {};
+        const lift = { type: 'lift', label: 'L', items: [{ ex: 'bench', sets: 3, min: 6, reps: 10 }] }, sport = { type: 'cardio', label: 'Padel', items: [], cardio: { ex: 'padel', min: 90 } };
+        const log = (d) => ({ id: uid(), date: d, programId: 'p', type: 'lift', label: 'L', items: [{ ex: 'bench', name: 'Bench', sets: 3, reps: 10, setReps: [10, 10, 10], targets: [10, 10, 10], min: 6, max: 10, tag: 'solid', weight: 80, done: true }] });
+        const run = (name, days, keep) => { S = freshState(); S.programs = [{ id: 'p', name: 'P', start, weeks: 0, days, createdAt: start }];
+          for (let d = start; d < t; d = D.addIso(d, 1)) { const x = keep(dayFor(d).day, d); if (x) S.sessions.push(x); }
+          const c = coachContext(t); out[name] = [c.missed, c.rate]; };
+        run('sports', [lift, sport, lift, sport, lift, sport, sport], (x, d) => x === lift && log(d));
+        run('lifts', [lift, sport, lift, sport, lift, sport, sport], (x, d) => x === sport && { id: uid(), date: d, programId: 'p', type: 'cardio', label: 'Padel', cardio: { ex: 'padel', name: 'Padel', km: 0, min: 90 } });
+        const both = { ...lift, sport: { ex: 'run', km: 5 } };
+        run('half', [both, both, both, both, both, both, both], (x, d) => ({ id: uid(), date: d, programId: 'p', type: 'cardio', label: 'L', cardio: { ex: 'run', name: 'Run', km: 5, min: 29 } }));
+        return out }""")
+    ok("skipped sports don't hold your weights", held["sports"][0] == 0, held)
+    ok("skipped lifting does", held["lifts"][0] >= 4 and held["lifts"][1] == 0, held)
+    ok("a run on its own doesn't count as lifting", held["half"][0] >= 10, held)
+
+    # adding exercises: sports stay out of the lifts
+    g, d, n = workout(); g.locator("text=Add exercise").click(); g.wait_for_timeout(150)
+    got = find("padel"); txt = g.inner_text("#libres"); ok("padel among the lifts: says where it goes", got == [] and "Padel is a sport" in txt and "No match" not in txt, txt)
+    find("natación"); ok("in Spanish too", "Swim is a sport" in g.inner_text("#libres"), g.inner_text("#libres"))
+    ok("rowing machines don't get in the way of rows", "is a sport" not in (find("row") and g.inner_text("#libres")))
+    for name, group in [("Machine Crunch", "Core"), ("Walking Lunge", "Legs"), ("Cable Curl", "Arms"), ("Lateral Raise Machine", "Shoulders")]:
+        find(name); g.locator("#libres .create").click(); g.wait_for_timeout(100)
+        ok(f"new exercise “{name}” is a lift", g.evaluate("n => { const e = Object.values(S.library).find((x) => x.name === n); return e.type + e.group }", name) == f"weights{group}", g.evaluate("n => Object.values(S.library).find((x) => x.name === n)", name))
+
+    # a program that is saved but not scheduled
+    g, t = week(BOTH)
+    g.evaluate("() => { const t = D.todayIso(), s = D.addIso(t, 5); S.programs.push({ ...makeProgram('fullbody3', s, 8), id: 'old', end: D.addIso(s, -1) }); saveState(); render() }")
+    ok("a program without dates never takes over", g.evaluate("[0,5,6,12,40].every((i) => programFor(D.addIso(D.todayIso(), i)).id === 'mix')") and "Next:" not in g.inner_text("main"), g.inner_text("main"))
+    go(g, "#/plan"); txt = g.inner_text(".progs"); ok("the plan says so", "Saved, not scheduled" in txt.replace("SAVED, NOT SCHEDULED", "Saved, not scheduled") and "Starts" not in txt, txt)
+    go(g, "#/program?id=old"); g.get_by_text("12 wk").click(); g.wait_for_timeout(100); ok("changing its length doesn't schedule it", g.evaluate("programFor(D.addIso(D.todayIso(), 6)).id") == "mix")
+    g.get_by_role("button", name="Start it today").click(); g.wait_for_timeout(100); g.get_by_role("button", name="Start today").click(); g.wait_for_timeout(150)
+    ok("and it can still be started", g.evaluate("programFor(D.todayIso()).id") == "old")
+
+    # an open day follows its program until you touch it
+    g = phone(); g.evaluate("A.loadDemo()")
+    g.evaluate("() => { S.sessions = []; S.programs.length = 1; S.programs[0].start = D.addIso(D.todayIso(), 5); saveState(); }")
+    PLAN = "(ex) => { const p = S.programs[0], t = D.todayIso(); p.start = D.addIso(t, -1); p.days[D.wd(t)] = { type: 'lift', label: 'Arms', items: [{ ex, sets: 3, min: 10, reps: 15 }], sport: { ex: 'run', km: 5 } }; saveState(); render(); }"
+    go(g, f"#/log?date={g.evaluate('D.todayIso()')}"); ok("nothing planned is a rest day", "Rest day" in g.inner_text("main"))
+    g.evaluate(PLAN, "hammer-curls"); g.wait_for_timeout(100); ok("a program that arrives while the day is open shows up", "Hammer Curls" in g.inner_text("main"), g.inner_text("main")[:120])
+    g.evaluate(PLAN, "skull-crushers"); g.wait_for_timeout(100); ok("so does a change to it", "Skull Crushers" in g.inner_text("main"), g.inner_text("main")[:200])
+    g.evaluate("S.draft.cardio.min = 31; touch()"); g.evaluate(PLAN, "hammer-curls"); g.wait_for_timeout(100)
+    ok("but never over what you typed", g.input_value("#sp-min") == "31" and "Skull Crushers" in g.inner_text("main"), g.inner_text("main")[:200])
+
     # ---------- Reach and touch ----------
+    SMALL = """() => { const out = {}; document.querySelectorAll('button:not(:disabled), .chip, .seg > a, .avatar, .btn').forEach((e) => {
+                    if (!e.offsetParent || e.closest('#toast')) return; e.scrollIntoView({ block: 'center', inline: 'center' });
+                    const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+                    const hit = (a, b) => { const t = document.elementFromPoint(a, b); return t && (t === e || e.contains(t)); };
+                    if (!hit(x, y - 21.5) || !hit(x, y + 21.5) || r.width < 43.5) out[e.className || e.innerText] = Math.round(r.width) + 'x' + Math.round(r.height); }); return out }"""
     for look in ["glow", "mono", "bento"]:
         for width in [390, 320]:
             g, d, n = workout(width); g.evaluate("k => A.setting('theme', k)", look); g.wait_for_timeout(150)
@@ -173,13 +305,14 @@ with sync_playwright() as p:
             ok(f"{look} {width}: Save covers nothing at the end", last["y"] + last["height"] <= bar["y"], (last, bar))
             for h in [f"#/log?date={d}", "#/home", "#/fuel", "#/progress", "#/plan", "#/library", "#/me", f"#/day?id={g.evaluate('S.programs[0].id')}&d=0"]:
                 go(g, h)
-                small = g.evaluate("""() => { const out = {}; document.querySelectorAll('button:not(:disabled), .chip, .seg > a, .avatar, .btn').forEach((e) => {
-                    if (!e.offsetParent || e.closest('#toast')) return; e.scrollIntoView({ block: 'center', inline: 'center' });
-                    const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-                    const hit = (a, b) => { const t = document.elementFromPoint(a, b); return t && (t === e || e.contains(t)); };
-                    if (!hit(x, y - 21.5) || !hit(x, y + 21.5) || r.width < 43.5) out[e.className || e.innerText] = Math.round(r.width) + 'x' + Math.round(r.height); }); return out }""")
+                small = g.evaluate(SMALL)
                 ok(f"{look} {width} {h.split('?')[0]}: buttons are at least 44 px", not small, small)
                 ok(f"{look} {width} {h.split('?')[0]}: nothing sticks out sideways", g.evaluate("document.documentElement.scrollWidth") == width, g.evaluate("document.documentElement.scrollWidth"))
+            g2, t = week(BOTH, width=width); g, keep = g2, g; g.evaluate("k => A.setting('theme', k)", look); g.wait_for_timeout(150)
+            for h in [f"#/log?date={t}", f"#/log?date={g.evaluate('D.addIso(D.todayIso(), 1)')}", f"#/day?id=mix&d={g.evaluate('D.wd(D.todayIso())')}", "#/home", "#/program?id=mix"]:
+                go(g, h); small = g.evaluate(SMALL)
+                ok(f"{look} {width} both {h.split('?')[0]}: buttons are at least 44 px", not small, small)
+                ok(f"{look} {width} both {h.split('?')[0]}: nothing sticks out sideways", g.evaluate("document.documentElement.scrollWidth") == width, g.evaluate("document.documentElement.scrollWidth"))
     g, d, n = workout()
     for sel in [".sb", ".tick", ".seg button", ".savebar .btn", ".add-row"]:
         ok(f"{sel}: quick taps don't zoom", g.evaluate("s => getComputedStyle(document.querySelector(s)).touchAction", sel) == "manipulation")

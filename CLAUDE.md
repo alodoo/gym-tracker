@@ -18,6 +18,8 @@ Inside `index.html`: state is `S` (saved with `saveState()`), pages are `view…
 - **No build step, no libraries, no paid services.**
 - **Never lose what someone typed.** The workout in progress is `S.draft`, others wait in `S.drafts` by date. Call `touch()` after changing it.
 - **Coach:** change `docs/coaching-rules.md` first, then the tests, then the code between `COACH:START` and `COACH:END`. That block stays free of `S` and the page.
+- **Days:** `type` is `rest`, `lift` or `cardio` (shown as Sport). A day with both is a `lift` day with a `sport`, saved as one `lift` log that carries `cardio`. Read a day's sport with `sportOf(day)`. Sports with `by: "time"` have no distance.
+- **Saved, not scheduled:** a program whose `end` is before its `start` (`isParked`). It never runs until someone gives it a date.
 - **Logs are snapshots.** Editing or deleting a program never changes a saved workout.
 - **Sync:** the table `training` holds one document per person. `rev` must go up by one on every save. Drafts, demo data and the sign-in never sync.
 - **No personal data in the repo:** no surnames, emails, user ids, logs or meals. Only the publishable Supabase key belongs in the page.
