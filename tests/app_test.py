@@ -528,7 +528,8 @@ with sync_playwright() as p:
         ok(f"Auto: a {phone_is} phone gets the {phone_is} version, also on the welcome screen", a[0] == phone_is, a)
     g = phone(color_scheme="light"); g.evaluate("A.loadDemo()"); g.wait_for_timeout(100); day = mode()
     g.emulate_media(color_scheme="dark"); g.wait_for_timeout(100); night = mode()
-    ok("Auto: changes by itself when the phone does", day[0] == "light" and night[0] == "dark" and day[1] != night[1] and day[2] != night[2], (day, night))
+    ok("Auto: changes by itself when the phone does", day[0] == "light" and night[0] == "dark" and day[1] != night[1], (day, night))
+    ok("the browser bar is dark in both, like the header under it", day[2] == night[2] == "#0b0c0e", (day, night))
     go(g, "#/me"); g.get_by_role("button", name="Light", exact=True).click(); g.wait_for_timeout(100); a = mode()
     ok("you can choose Light", a[0] == "light" and g.locator(".look .on").inner_text() == "Light", a)
     g.goto("about:blank"); g.goto(URL); g.wait_for_timeout(300); ok("and it stays chosen", mode()[0] == "light", mode())
@@ -544,13 +545,15 @@ with sync_playwright() as p:
         const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
         const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
         while ((n = w.nextNode())) { const e = n.parentElement; if (!n.data.trim() || !e.getClientRects().length || e.closest('#toast, #tip, #splash, script, :disabled')) continue;
-          const s = getComputedStyle(e), svg = !!e.closest('svg'), stack = []; for (let x = e; x; x = x.parentElement) { const b = P(getComputedStyle(x).backgroundColor); stack.push(b); if (b[3] === 1) break; }
+          e.scrollIntoView({ block: 'center', inline: 'center' }); const R = document.createRange(); R.selectNodeContents(n); const q = R.getBoundingClientRect(), at = document.elementsFromPoint(q.x + q.width / 2, q.y + q.height / 2), k = at.indexOf(e);
+          const s = getComputedStyle(e), svg = !!e.closest('svg'), stack = [], up = []; for (let x = e; x; x = x.parentElement) up.push(x);
+          for (const x of k < 0 ? up : at.slice(k)) { const b = P(getComputedStyle(x).backgroundColor); stack.push(b); if (b[3] === 1) break; } // what is really behind it, not only its parents
           const bg = stack.reverse().reduce((a, b) => over(b, a)), fg = over(P(svg ? s.fill : s.color), bg), a = lum(fg), b = lum(bg), r = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
           if (r < 4.5) out.push([n.data.trim().slice(0, 30), r.toFixed(2)]); } return out }"""
     for look in ["dark", "light"]:
         bad = []
         g, d, n = workout(); g.evaluate("k => A.setting('mode', k)", look)
-        for h in ["#/home", f"#/log?date={d}", "#/plan", "#/progress", "#/fuel", "#/me", "#/library", "#/exercise?id=bench", "#/history", "#/new-program", "#/backup", f"#/day?id={g.evaluate('S.programs[0].id')}&d=0"]:
+        for h in ["#/home", f"#/log?date={d}", "#/plan", "#/progress", "#/fuel", "#/me", "#/library", "#/exercise?id=bench", "#/history", "#/new-program", "#/backup", "#/fuel?day=y", f"#/history?date={g.evaluate('S.sessions[S.sessions.length - 1].date')}", f"#/program?id={g.evaluate('S.programs[0].id')}", f"#/day?id={g.evaluate('S.programs[0].id')}&d=0"]:
             go(g, h); bad += [(h, *x) for x in g.evaluate(CONTRAST)]
         go(g, f"#/log?date={d}"); tick(0); g.locator("#row-1 .lrow-t").click(); g.wait_for_timeout(100)
         for k in range(20):
@@ -558,7 +561,27 @@ with sync_playwright() as p:
             g.locator(".set-done").click(); g.wait_for_timeout(400)
         bad += [("workout", *x) for x in g.evaluate(CONTRAST)]
         A_OPEN = "A.openLibrary('log')"; g.evaluate(A_OPEN); g.wait_for_timeout(400); bad += [("library sheet", *x) for x in g.evaluate(CONTRAST)]
+        g = phone(); g.evaluate("k => { S = freshState(); S.settings.mode = k; saveState(); location.hash = '#/home'; render() }", look); g.wait_for_timeout(100)
+        for h in ["#/home", "#/plan", "#/progress", "#/fuel", "#/me", "#/history"]:
+            go(g, h); bad += [("empty " + h, *x) for x in g.evaluate(CONTRAST)]
         ok(f"{look}: all text is readable", not bad, bad[:12])
+
+    # ---------- Light: the header and the menu keep the dark version's colors (1.10) ----------
+    BGS = "() => ['.top', '#nav', '.savebar'].map((x) => document.querySelector(x)).map((e) => e && e.getClientRects().length ? getComputedStyle(e).backgroundColor : '')"
+    for width in [390, 320]:
+        g, d, n = workout(width); g.evaluate("A.setting('mode', 'dark')"); w0 = g.evaluate(BGS); go(g, "#/home"); h0 = g.evaluate(BGS); go0 = g.evaluate("getComputedStyle(document.querySelector('#nav .go'), '::before').backgroundColor"); base = g.evaluate("getComputedStyle(document.body).backgroundColor")
+        g.evaluate("A.setting('mode', 'light')"); go(g, "#/home"); h1 = g.evaluate(BGS); page_bg = g.evaluate("getComputedStyle(document.body).backgroundColor")
+        ok(f"{width}: header as dark as the page in dark mode, same menu, same barbell", h1[0] == base == g.evaluate("getComputedStyle(document.getElementById('edge')).backgroundColor") and h1[1] == h0[1] and go0 == g.evaluate("getComputedStyle(document.querySelector('#nav .go'), '::before').backgroundColor") and page_bg != base, (h0, h1, base, page_bg))
+        BOX = "x => { const r = document.querySelector(x).getBoundingClientRect(); return [r.top, r.bottom] }"
+        band, card = g.evaluate(BOX, ".top"), g.evaluate(BOX, "main > :first-child"); ok(f"{width}: the first card sits over the edge of the header", card[0] >= g.evaluate(BOX, ".top-title")[1] + 8 and card[0] < band[1] - 20 < card[1], (band, card))
+        go(g, "#/plan"); band, card = g.evaluate(BOX, ".top"), g.evaluate(BOX, "main > :first-child"); ok(f"{width}: also in Plan", card[0] < band[1] - 20 < card[1], (band, card))
+        for h in ["#/progress", "#/fuel"]:
+            go(g, h); band, bar_, nxt = g.evaluate(BOX, ".top"), g.evaluate(BOX, "main > :first-child"), g.evaluate(BOX, "main > .tile"); ok(f"{width} {h}: its buttons are inside the header, the page starts under it", bar_[1] <= band[1] - 12 and nxt[0] >= band[1] + 12, (band, bar_, nxt))
+        go(g, f"#/log?date={d}"); w1 = g.evaluate(BGS); ok(f"{width}: the workout too, with the Save bar", w1[0] == base and w1[2] == w0[2], (w0, w1))
+        ok(f"{width}: the title has room under the header", g.evaluate("document.querySelector('main').getBoundingClientRect().top - document.querySelector('.top').getBoundingClientRect().bottom") >= 16)
+    g = phone(1000); g.evaluate("A.loadDemo()"); g.evaluate("A.setting('mode', 'light')"); go(g, "#/home"); ok("on a wide screen the header reaches both edges, with nothing to scroll sideways", g.evaluate("(() => { const s = getComputedStyle(document.querySelector('.top'), '::before'); return s.backgroundColor === getComputedStyle(document.querySelector('.top')).backgroundColor && parseFloat(s.width) >= innerWidth - 1 && document.documentElement.scrollWidth <= innerWidth })()"))
+    g = phone(); g.evaluate("A.loadDemo()"); g.evaluate("A.setting('mode', 'light')"); go(g, "#/home"); g.evaluate("Object.defineProperty(window, 'scrollY', { value: -40, configurable: true }); window.dispatchEvent(new Event('scroll'))")
+    ok("pulling the page down shows the header's color above it", g.evaluate("getComputedStyle(document.documentElement).backgroundColor") == g.evaluate("getComputedStyle(document.querySelector('.top')).backgroundColor"))
 
     # ---------- Wording and figures (1.8) ----------
     g = phone(); g.evaluate("A.loadDemo()"); g.wait_for_timeout(100)
@@ -575,15 +598,15 @@ with sync_playwright() as p:
     home = g.inner_text("main"); ok("a program that hasn't started says when it does, with no 0/0", "Starts" in home and "Mon" in home and "/0" not in home and "0 sessions" not in home and g.locator(".week").count() == 0, home)
 
     # ---------- Done, Save and the rep ladder (1.8) ----------
-    g, t = seven(); BG = "s => getComputedStyle(document.querySelector(s)).backgroundColor"; blue = g.evaluate("(() => { const e = document.createElement('i'); e.style.color = 'var(--accent)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c })()")
-    ok("Done is the bright button, Save waits", g.evaluate(BG, "#row-0 .set-done") == blue and g.evaluate(BG, ".savebar .btn") != blue, (blue, g.evaluate(BG, "#row-0 .set-done"), g.evaluate(BG, ".savebar .btn")))
+    g, t = seven(); BG = "s => getComputedStyle(document.querySelector(s)).backgroundColor"; BLUE = "s => { const e = document.createElement('i'); e.style.color = 'var(--accent)'; document.querySelector(s).append(e); const c = getComputedStyle(e).color; e.remove(); return c }"; blue = g.evaluate(BLUE, "main"); blue_bar = g.evaluate(BLUE, ".savebar")
+    ok("Done is the bright button, Save waits", g.evaluate(BG, "#row-0 .set-done") == blue and g.evaluate(BG, ".savebar .btn") not in (blue, blue_bar), (blue, g.evaluate(BG, "#row-0 .set-done"), g.evaluate(BG, ".savebar .btn")))
     steps = lambda i: g.evaluate("i => { const l = document.querySelector(`#row-${i} .ladder`); return l && [l.children.length, l.querySelectorAll('.on').length, l.classList.contains('up')] }", i)
     ok("the ladder has one step per rep in the range, filled to last time's lowest set", steps(0) == [4, 1, False] and steps(2) == [6, 1, False], (steps(0), steps(2)))
     ok("it says so to VoiceOver", "5 of 8" in (g.locator("#row-0 .ladder").get_attribute("aria-label") or ""), g.locator("#row-0 .ladder").count() and g.locator("#row-0 .ladder").get_attribute("aria-label"))
     for k in range(3): plus("r:0").click(); g.wait_for_timeout(40)
     for i in range(7): tick(i)
     ok("a finished exercise shows today", steps(0)[1] == 2 if steps(0) else False, steps(0))
-    ok("everything ticked: now Save is the bright one", g.evaluate(BG, ".savebar .btn") == blue and g.locator(".set-done").count() == 0)
+    ok("everything ticked: now Save is the bright one", g.evaluate(BG, ".savebar .btn") == blue_bar and g.locator(".set-done").count() == 0)
     g.evaluate("() => { S.draft = null; S.at = null; S.sessions.forEach((s) => s.items.forEach((i) => { i.setReps = i.setReps.map(() => i.max) })); saveState(); location.hash = '#/home'; render() }"); g.wait_for_timeout(150)
     rows = g.evaluate("[...document.querySelectorAll('.hero-list .ladder')].map((l) => l.classList.contains('up') && l.querySelectorAll('.on').length === l.children.length)")
     ok("Home: every set at the top last time is a full blue ladder, no arrows", len(rows) == 4 and all(rows) and g.locator(".hero .hl-up, .hero .tag").count() == 0, rows)
@@ -612,7 +635,7 @@ with sync_playwright() as p:
 
     g, t = seven(); go(g, "#/home"); b = bar()
     ok("the barbell offers today's workout", b[0] == "Start Full Body A" and b[2] == 0, b)
-    ok("it is the bright button; the one on Home is not", g.evaluate("getComputedStyle(document.querySelector('#nav .go'), '::before').backgroundColor") == g.evaluate("(() => { const e = document.createElement('i'); e.style.color = 'var(--accent)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c })()") and g.locator(".hero .btn").count() == 1 and g.locator(".hero .btn.primary").count() == 0)
+    ok("it is the bright button; the one on Home is not", g.evaluate("getComputedStyle(document.querySelector('#nav .go'), '::before').backgroundColor") == g.evaluate(BLUE, "#nav") and g.locator(".hero .btn").count() == 1 and g.locator(".hero .btn.primary").count() == 0)
     q = g.locator("#nav .go").bounding_box(); w = g.locator("#nav").bounding_box(); ok("in the middle, inside the bar, easy to hit", abs(q["x"] + q["width"] / 2 - 195) < 1 and q["y"] >= w["y"] and q["y"] + q["height"] <= w["y"] + w["height"] and q["width"] >= 48 and q["height"] >= 48, (q, w))
     g.locator("#nav .go").click(); g.wait_for_timeout(200); ok("one tap and you're in the workout", hash_() == f"#/log?date={t}" and opened() == ["0"], hash_())
     tick(0); g.wait_for_timeout(300); g.locator("#row-1 .set-done").click(); g.wait_for_timeout(100); type_into(g, "#w-1", "7.5")

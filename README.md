@@ -1,6 +1,6 @@
 # Gym tracker
 
-Personal gym and food tracker (PWA, v1.9). Plain HTML, CSS and JavaScript, no build step.
+Personal gym and food tracker (PWA, v1.10). Plain HTML, CSS and JavaScript, no build step.
 
 On iPhone: open https://alodoo.github.io/gym-tracker/ in Safari, then Share > Add to Home Screen.
 
@@ -23,6 +23,9 @@ python3 tests/sync_test.py            # several phones against a simulated Supab
 The Python tests need Playwright with Chromium.
 
 ## Changes
+
+**1.10**
+- New light version: white cards on grey, with the header and the menu in the dark version's black. Dark is unchanged.
 
 **1.9**
 - The menu stays on every screen except the workout.

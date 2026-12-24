@@ -31,7 +31,9 @@ Inside `index.html`: state is `S` (saved with `saveState()`), pages are `view…
 ## Design
 
 - One look, dark and light. `S.settings.mode` is `auto` (follows the phone), `light` or `dark`; `applyMode()` puts it on `<html data-mode>`, and a small script in the head does the same before the first paint. Colors are variables at the top of the styles: change both versions, and check both at 390 and 320 px.
-- An iPhone always draws the clock of an installed app in white, so the strip under it (`#edge`) stays dark in light mode.
+- An iPhone always draws the clock of an installed app in white, so in light mode the strip under it (`#edge`) and the header (`.top`) stay dark. The menu and the Save bar do too: they all take the dark variables, from one rule at the top of the styles.
+- On the four main pages in light mode, the first card or row of buttons starts inside the header (`--lap`). A main page that starts with plain text needs the class `bare` on `main`, or that text lands on the dark header.
+- Blue text on a light surface uses `--accent-ink`, not `--accent`.
 - Blue means the main button, today and what's done. In charts the past is grey and only the current one is blue. Everything else is neutral: no glow, no glass, no gradients.
 - No red or green. Done is filled, missed is hollow with a cross. Dashed only means "not done yet".
 - Seven text sizes (`--fs-…`), weights 400, 500 and 600, spacing on a 4 px grid. The tests check all three.
