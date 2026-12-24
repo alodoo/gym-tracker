@@ -593,8 +593,63 @@ with sync_playwright() as p:
     ok("full but at your limit isn't blue: the weight stays", g.locator(".hero-list .ladder").count() == 4 and g.locator(".hero-list .ladder.up").count() == 0)
     g, t = seven(last=False); ok("no empty ladders before the first time", g.locator(".ladder").count() == 0); go(g, "#/home"); ok("nor on Home", g.locator(".ladder").count() == 0)
 
+    # ---------- The menu and its barbell (1.9) ----------
+    menu = lambda: g.locator("#nav").is_visible()
+    lit = lambda: g.locator("#nav a.on").all_inner_texts()
+    bar = lambda: [g.locator("#nav .go").get_attribute("aria-label"), g.locator("#nav .go").get_attribute("class"), g.locator("#nav .go .ring").count()]
+    hash_ = lambda: g.evaluate("location.hash")
+    g = phone(); ok("no menu on the welcome screen", not menu()); go(g, "#/backup"); ok("nor on Restore before you start", not menu())
+    g, d, n = workout(); pid = g.evaluate("S.programs[0].id"); ok("no menu in the workout: Save is there", not menu() and g.locator(".savebar").is_visible())
+    for h, tab in [("#/home", "Home"), ("#/plan", "Plan"), (f"#/program?id={pid}", "Plan"), (f"#/day?id={pid}&d=0", "Plan"), ("#/new-program", "Plan"), ("#/library", "Plan"), ("#/exercise?id=bench&from=library", "Plan"),
+                   ("#/progress", "Progress"), ("#/exercise?id=bench", "Progress"), ("#/history", "Progress"), ("#/fuel", "Fuel"), ("#/me", None), ("#/backup", None)]:
+        go(g, h); ok(f"{h.split('&')[0]}: the menu is there, on {tab or 'no tab'}", menu() and lit() == ([tab] if tab else []), (menu(), lit()))
+        g.evaluate("scrollTo(0, document.body.scrollHeight)"); g.wait_for_timeout(60)
+        q = g.evaluate("(() => { const m = document.querySelector('main'), e = [...m.querySelectorAll('a, button, input, textarea, p')].filter((x) => x.getClientRects().length); return [Math.max(...e.map((x) => x.getBoundingClientRect().bottom)), document.getElementById('nav').getBoundingClientRect().top] })()")
+        ok(f"{h.split('&')[0]}: the menu covers nothing at the end", q[0] <= q[1], q)
+    go(g, f"#/program?id={pid}"); g.locator("#nav a.on").click(); g.wait_for_timeout(150); ok("the lit tab takes you to the top of its section", hash_() == "#/plan", hash_())
+    go(g, f"#/day?id={pid}&d=0"); r = g.locator(".lrow-t").count() - 1; g.locator(".lrow-t").nth(r).click(); g.wait_for_timeout(200)
+    q = [g.locator(".lrow.open").bounding_box(), g.locator("#nav").bounding_box()]; ok("day editor: the exercise you open isn't behind the menu", q[0]["y"] + q[0]["height"] <= q[1]["y"], q)
+
+    g, t = seven(); go(g, "#/home"); b = bar()
+    ok("the barbell offers today's workout", b[0] == "Start Full Body A" and b[2] == 0, b)
+    ok("it is the bright button; the one on Home is not", g.evaluate("getComputedStyle(document.querySelector('#nav .go'), '::before').backgroundColor") == g.evaluate("(() => { const e = document.createElement('i'); e.style.color = 'var(--accent)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c })()") and g.locator(".hero .btn").count() == 1 and g.locator(".hero .btn.primary").count() == 0)
+    q = g.locator("#nav .go").bounding_box(); w = g.locator("#nav").bounding_box(); ok("in the middle, inside the bar, easy to hit", abs(q["x"] + q["width"] / 2 - 195) < 1 and q["y"] >= w["y"] and q["y"] + q["height"] <= w["y"] + w["height"] and q["width"] >= 48 and q["height"] >= 48, (q, w))
+    g.locator("#nav .go").click(); g.wait_for_timeout(200); ok("one tap and you're in the workout", hash_() == f"#/log?date={t}" and opened() == ["0"], hash_())
+    tick(0); g.wait_for_timeout(300); g.locator("#row-1 .set-done").click(); g.wait_for_timeout(100); type_into(g, "#w-1", "7.5")
+    g.locator(".back").click(); g.wait_for_timeout(200); g.locator("#nav a", has_text="Fuel").click(); g.wait_for_timeout(150); b = bar()
+    ok("mid-workout, on another screen: the barbell shows how far you are", b[0] == "Continue Full Body A, 1 of 7 done" and b[2] == 1, b)
+    g.locator("#nav .go").click(); g.wait_for_timeout(250)
+    ok("and takes you back to the same exercise, with everything as it was", hash_() == f"#/log?date={t}" and opened() == ["1"] and sets(1) == 1 and item(0)["ok"] and g.input_value("#w-1") == "7.5", (hash_(), opened()))
+    q = g.locator("#row-1").bounding_box(); ok("on screen", q["y"] >= 0 and q["y"] + q["height"] <= g.locator(".savebar").bounding_box()["y"], q)
+    ex_menu(1, "See progress"); g.locator("#nav .go").click(); g.wait_for_timeout(250); g.locator(".back").click(); g.wait_for_timeout(200)
+    ok("back from there is Home, not a loop", hash_() == "#/home", hash_())
+    g.evaluate("S.draft.at = Date.now() - 5 * 3600e3; saveState(); render()"); ok("still there hours later", bar()[2] == 1, bar())
+    g.locator("#nav .go").click(); g.wait_for_timeout(200)
+    for i in range(1, 7): tick(i)
+    save(); g.wait_for_timeout(200); b = bar()
+    ok("after saving: done, no longer bright", "done" in b[1].split() and b[0] == "Full Body A, done today", b)
+    g.locator("#nav .go").click(); g.wait_for_timeout(200); ok("and it opens what you logged", hash_() == f"#/history?date={t}", hash_())
+    menu_edit = g.locator("main .btn").first; menu_edit.click(); g.wait_for_timeout(200); g.locator("#row-0 .lrow-t").click(); g.wait_for_timeout(100); plus("w:0").click(); g.wait_for_timeout(80); g.locator(".back").click(); g.wait_for_timeout(200)
+    go(g, "#/home"); ok("changes you haven't saved bring it back to the workout", bar()[0].startswith("Continue") and "done" not in bar()[1].split(), bar())
+
+    REST = "{ type: 'rest', label: 'Rest', items: [] }"
+    g, t = week(REST, "{ type: 'lift', label: 'Upper', items: [{ ex: 'db-bench', sets: 3, min: 8, reps: 12 }] }"); tomorrow = g.evaluate("D.addIso(D.todayIso(), 1)")
+    b = bar(); g.locator("#nav .go").click(); g.wait_for_timeout(300)
+    ok("rest day: says so and offers the next one", "Rest day" in sheet() and "Upper" in sheet() and "omorrow" in sheet() and hash_() == "#/home", (b, sheet()))
+    g.locator("#sheet-root").get_by_text("Start it early").click(); g.wait_for_timeout(350); ok("starting it early opens it", hash_() == f"#/log?date={tomorrow}" and not sheet(), (hash_(), sheet()))
+    g.locator("#row-0 .lrow-t").click() if opened() != ["0"] else None; type_into(g, "#w-0", "20"); g.locator("#row-0 .set-done").click(); g.wait_for_timeout(80); g.locator(".back").click(); g.wait_for_timeout(200)
+    ok("a workout started early is one tap away too", bar()[0].startswith("Continue Upper"), bar())
+    g, t = week(REST, "{ type: 'lift', label: 'Upper', items: [{ ex: 'db-bench', sets: 3, min: 8, reps: 12 }] }")
+    g.evaluate("() => { const p = S.programs[0], y = D.addIso(D.todayIso(), -1); p.start = y; p.days[D.wd(y)] = { type: 'cardio', label: 'Padel', items: [], cardio: { ex: 'padel', min: 90 } }; saveState(); render() }"); g.locator("#nav .go").click(); g.wait_for_timeout(300)
+    ok("rest day with yesterday's not logged: offers both", "Not logged yet: Padel, yesterday" in sheet() and "Log Padel" in sheet() and "Start Upper early" in sheet(), sheet())
+    g.locator("#sheet-root").get_by_text("Log Padel").click(); g.wait_for_timeout(350); ok("and opens yesterday's", hash_() == f"#/log?date={g.evaluate('D.addIso(D.todayIso(), -1)')}", hash_())
+    g, t = week(BOTH); go(g, f"#/log?date={t}"); type_into(g, "#sp-min", "28"); tick("s"); save(); g.locator("#sheet-root .btn.primary").click(); g.wait_for_timeout(300); go(g, "#/home")
+    b = bar(); g.locator("#nav .go").click(); g.wait_for_timeout(200); ok("run logged, weights left: the barbell opens them", "lifting" in b[0] and "done" not in b[1].split() and hash_() == f"#/log?date={t}", (b, hash_()))
+    g, t = week(PADEL, REST); b = bar(); g.locator("#nav .go").click(); g.wait_for_timeout(200); ok("a sport day opens the sport", b[0] == "Log Padel" and hash_() == f"#/log?date={t}" and g.locator("#sp-min").count() == 1, (b, hash_()))
+    g.evaluate("() => { S = freshState(); saveState(); location.hash = '#/home'; render() }"); g.wait_for_timeout(150); b = bar(); g.locator("#nav .go").click(); g.wait_for_timeout(150); ok("without a program it leads to making one", b[0] == "Create a program" and hash_() == "#/new-program", (b, hash_()))
+
     # ---------- Reach and touch ----------
-    SMALL = """() => { const out = {}; document.querySelectorAll('button:not(:disabled), .chip, .seg > a, .avatar, .btn, .tick, .act label, .next-up').forEach((e) => {
+    SMALL = """() => { const out = {}; document.querySelectorAll('button:not(:disabled), .chip, .seg > a, .avatar, .btn, .tick, .act label, .next-up, #nav a, #nav button').forEach((e) => {
                     if (!e.offsetParent || e.closest('#toast')) return; e.scrollIntoView({ block: 'center', inline: 'center' });
                     const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
                     const hit = (a, b) => { const t = document.elementFromPoint(a, b); return t && (t === e || e.contains(t)); };
@@ -613,7 +668,7 @@ with sync_playwright() as p:
             g.evaluate("window.scrollTo(0, document.body.scrollHeight)"); g.wait_for_timeout(100)
             last = g.locator(".add-row").bounding_box(); bar = g.locator(".savebar").bounding_box()
             ok(f"{look} {width}: Save covers nothing at the end", last["y"] + last["height"] <= bar["y"], (last, bar))
-            for h in [f"#/log?date={d}", "#/home", "#/fuel", "#/progress", "#/plan", "#/library", "#/me", f"#/day?id={g.evaluate('S.programs[0].id')}&d=0"]:
+            for h in [f"#/log?date={d}", "#/home", "#/fuel", "#/progress", "#/plan", "#/library", "#/me", "#/history", "#/backup", "#/new-program", f"#/day?id={g.evaluate('S.programs[0].id')}&d=0"]:
                 go(g, h)
                 small = g.evaluate(SMALL); split += [(h, x) for x in g.evaluate(SPLIT)]
                 ok(f"{look} {width} {h.split('?')[0]}: buttons are at least 44 px", not small, small)
@@ -640,7 +695,7 @@ with sync_playwright() as p:
         g.mouse.move(q["x"] + q["width"] / 2, q["y"] + q["height"] / 2); a = b.evaluate("e => getComputedStyle(e).transform + getComputedStyle(e).opacity + getComputedStyle(e).backgroundColor")
         g.mouse.down(); g.wait_for_timeout(250); z = b.evaluate("e => getComputedStyle(e).transform + getComputedStyle(e).opacity + getComputedStyle(e).backgroundColor")
         g.mouse.move(1, 1); g.mouse.up(); return a != z
-    for h, sels in [("#/home", [".hero .btn", ".qbtn", "#nav a", ".tile-link", ".dp"]), (f"#/log?date={d}", [".sb", ".tick", ".set", ".act label", ".lrow-t", ".savebar .btn"]), ("#/library", [".chip", ".lrow-link"]), ("#/me", [".row-link", ".seg button"])]:
+    for h, sels in [("#/home", [".hero .btn", ".qbtn", "#nav a", "#nav .go", ".tile-link", ".dp"]), (f"#/log?date={d}", [".sb", ".tick", ".set", ".act label", ".lrow-t", ".savebar .btn"]), ("#/library", [".chip", ".lrow-link"]), ("#/me", [".row-link", ".seg button"])]:
         go(g, h)
         for s in sels: ok(f"{h.split('?')[0]} {s}: reacts when pressed", pressed(s))
     calm = phone(reduced_motion="reduce"); calm.evaluate("A.loadDemo()"); calm.wait_for_timeout(150)

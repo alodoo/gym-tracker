@@ -1,6 +1,6 @@
 # Gym tracker
 
-Personal gym and food tracker (PWA, v1.8). Plain HTML, CSS and JavaScript, no build step.
+Personal gym and food tracker (PWA, v1.9). Plain HTML, CSS and JavaScript, no build step.
 
 On iPhone: open https://alodoo.github.io/gym-tracker/ in Safari, then Share > Add to Home Screen.
 
@@ -23,6 +23,11 @@ python3 tests/sync_test.py            # several phones against a simulated Supab
 The Python tests need Playwright with Chromium.
 
 ## Changes
+
+**1.9**
+- The menu stays on every screen except the workout.
+- A barbell in the middle of the menu starts today's workout. During one, it shows how far you are and takes you back to the same exercise. On a rest day it offers the next one early, and once you're done it opens what you logged.
+- Restore a backup works again on the welcome screen.
 
 **1.8**
 - One look, now in dark and light. Auto follows the phone; You > Appearance has Light and Dark too. Logbook and Bento are gone, and the app is about half the size.

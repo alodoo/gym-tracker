@@ -81,11 +81,11 @@ body {
 b, strong, h1, h2, h3 { font-weight: 600; }
 .lrow-t, .page-title, .hero-title, .sheet-head h2, .drow-m, .prog > div { overflow-wrap: anywhere; }
 body.sheet-open { overflow: hidden; }
-html:has(.savebar) { scroll-padding-bottom: 112px; }
+html:has(.savebar, #nav:not([hidden])) { scroll-padding-bottom: 112px; }
 /* Under the clock of the phone, when the app is installed. An iPhone always draws that clock in white, so this strip is dark in light mode too */
 #edge { position: fixed; z-index: 30; inset: 0 0 auto; height: env(safe-area-inset-top); background: #0b0c0e; pointer-events: none; }
 button, a, label, input { touch-action: manipulation; }
-button, .btn, .chip, .seg > *, #nav a { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button, .btn, .chip, .seg > *, .nb, .go { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; }
@@ -169,19 +169,30 @@ body.has-nav main { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
 /* ---------- Touch: small-looking buttons still catch a 44 px finger, and everything reacts when pressed ---------- */
 .chip, .qbtn, .btn.sm { position: relative; }
 .chip::after, .qbtn::after, .btn.sm::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 46px; transform: translateY(-50%); }
-.btn, .ib, .sb, .tick, .set, .act label, .qbtn, .chip, .seg > *, .add-row, .avatar, #nav a { transition: transform 0.16s var(--ease), opacity 0.16s; }
-:is(.btn, .ib, .sb, .tick, .set, .act label, .qbtn, .chip, .seg > *, .add-row, .avatar, #nav a):active:not(:disabled) { transform: scale(0.97); opacity: 0.75; transition-duration: 0.1s; }
+.btn, .ib, .sb, .tick, .set, .act label, .qbtn, .chip, .seg > *, .add-row, .avatar, .nb, .go { transition: transform 0.16s var(--ease), opacity 0.16s; }
+:is(.btn, .ib, .sb, .tick, .set, .act label, .qbtn, .chip, .seg > *, .add-row, .avatar, .nb, .go):active:not(:disabled) { transform: scale(0.97); opacity: 0.75; transition-duration: 0.1s; }
 :is(.tile-link, .row-link, .prog, .tpl, .drow, .lrow-link, .srow, .hrow, .ins a, .dp, .res, .mi, .lrow-t, .next-up, .link, .back):active { opacity: 0.6; }
-@media (prefers-reduced-motion: reduce) { :is(.btn, .ib, .sb, .tick, .set, .act label, .qbtn, .chip, .seg > *, .add-row, .avatar, #nav a):active:not(:disabled) { transform: none; } }
+@media (prefers-reduced-motion: reduce) { :is(.btn, .ib, .sb, .tick, .set, .act label, .qbtn, .chip, .seg > *, .add-row, .avatar, .nb, .go):active:not(:disabled) { transform: none; } }
 
 /* ---------- Bottom nav ---------- */
-#nav { position: fixed; z-index: 40; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 516px; margin: 0 auto; height: 64px; display: grid; grid-template-columns: repeat(4, 1fr); border-radius: var(--r); background: var(--card); border: 1px solid var(--line-2); }
+#nav { position: fixed; z-index: 40; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 516px; margin: 0 auto; height: 64px; display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; border-radius: var(--r); background: var(--card); border: 1px solid var(--line-2); }
 #nav[hidden] { display: none; }
 /* Pages fade out behind the bar at the bottom */
 body:has(#nav:not([hidden]), .savebar)::after { content: ""; position: fixed; z-index: 39; inset: auto 0 0; height: calc(64px + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg) 25%, transparent); pointer-events: none; }
-#nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--ink-3); text-decoration: none; font-size: var(--fs-12); font-weight: 500; }
-#nav a .i { width: 24px; height: 24px; }
-#nav a.on { color: var(--ink); }
+.nb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--ink-3); text-decoration: none; font-size: var(--fs-12); font-weight: 500; }
+.nb .i { width: 24px; height: 24px; }
+.nb.on { color: var(--ink); }
+/* The barbell: the way to train, from any screen. Blue until today is done; the ring is how far you are */
+.go { position: relative; place-self: center; display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: none; background: none; color: var(--on-accent); }
+.go::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--accent); }
+.go.live::before { inset: 8px; }
+.go.done { color: var(--ink-2); }
+.go.done::before { background: var(--raised); }
+.go > svg { position: relative; width: 28px; height: 20px; fill: currentColor; }
+.go.live > svg:last-child { width: 24px; height: 16px; }
+.go > .i { width: 24px; height: 24px; fill: none; }
+.go > .ring { position: absolute; inset: 0; width: 56px; height: 56px; }
+.go .ring-fg { transition: none; }
 
 /* ---------- Toast & tooltip ---------- */
 #toast { position: fixed; z-index: 90; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translate(-50%, 12px); opacity: 0; pointer-events: none; background: var(--ink); color: var(--bg); font-weight: 500; font-size: var(--fs-14); padding: 12px 16px; border-radius: var(--r-ctl); width: max-content; max-width: calc(100vw - 32px); text-align: center; transition: opacity 0.2s, transform 0.2s var(--ease); }
@@ -590,7 +601,7 @@ try { const m = JSON.parse(localStorage.getItem("gt_state_v3") || "{}").settings
    Dates, exercise library, program templates, state, migration, demo seed
    ===================================================================== */
 
-const APP_VERSION = "1.8"; // raise together with CACHE in sw.js
+const APP_VERSION = "1.9"; // raise together with CACHE in sw.js
 
 /* ---------- Dates (always local, never UTC) ---------- */
 const D = {
@@ -1670,18 +1681,36 @@ function viewWelcome() {
 }
 
 /* ---------------- Home ---------------- */
+/* On a day with both, the half that isn't logged yet, or "" */
+function leftOn(date) {
+  const rec = recordFor(date), x = dayFor(date);
+  if (!rec || rec.type === "missed" || !x || rec.programId !== x.program.id || x.day.type !== "lift" || !x.day.sport) return "";
+  return rec.type !== "lift" ? "the lifting" : !rec.cardio ? `the ${sportName(x.day.sport.ex).toLowerCase()}` : "";
+}
+/* What the barbell in the menu does right now, from any screen: back to the workout you're in, today's, what you did, or a rest day */
+function trainNow() {
+  const t = D.todayIso(), next = mainDate(), rec = recordFor(t), log = (d) => `href="#/log?date=${d}"`;
+  const mine = (d) => d && d.touched && d.type !== "rest" && (!d.editing || d.date === t);
+  const going = mine(S.draft) && Date.now() - (S.draft.at || 0) < 3 * 3600e3 ? S.draft // whatever its day: you were in it just now
+    : [S.draft, ...Object.values(S.drafts || {})].find((d) => mine(d) && (d.date === t || d.date === next) && progressOf(d).pct > 0);
+  if (going) { const p = progressOf(going); return { go: log(going.date), cls: "live", pct: p.pct, label: `Continue ${going.label}${p.n ? `, ${p.ok} of ${p.n} done` : ""}` }; }
+  if (!S.programs.length) return { go: 'href="#/new-program"', label: "Create a program" };
+  if (rec && rec.type !== "missed") { const left = leftOn(t); return left ? { go: log(t), label: `Log ${left}` } : { go: `href="#/history?date=${t}"`, cls: "done", label: `${rec.label}, done today` }; }
+  if (!next) return { go: 'href="#/plan"', label: "Open plan" };
+  const day = dayFor(next).day;
+  return next !== t ? { go: 'onclick="A.restDay()"', label: "Nothing planned today. See options" } : { go: log(next), label: `${day.type === "lift" ? "Start" : "Log"} ${day.label}` };
+}
 /* The card at the top says what to do now: start, continue, log what's left, or nothing because today is done.
-   Its button is only filled when there is something to do today. */
+   Its button stays quiet, because the barbell in the menu is the bright one. */
 function heroCard(t, next, plan) {
   const card = (cls, body) => `<section class="tile hero${cls}">${body}</section>`;
   const line = (name, val, steps = "") => `<li><span>${esc(name)}</span>${steps}<span class="hl-w">${val}</span></li>`;
   const list = (rows, more) => `<ul class="hero-list">${rows.join("")}${more > 0 ? `<li class="more">+${more} more</li>` : ""}</ul>`;
-  if (!S.programs.length) return card("", `<p class="eyebrow">No program yet</p><h2 class="hero-title">Build your first block</h2><p class="muted">Pick a template or start from an empty week. Takes a minute.</p><a class="btn primary" href="#/new-program">Create a program</a>`);
+  if (!S.programs.length) return card("", `<p class="eyebrow">No program yet</p><h2 class="hero-title">Build your first block</h2><p class="muted">Pick a template or start from an empty week. Takes a minute.</p><a class="btn" href="#/new-program">Create a program</a>`);
 
   const rec = recordFor(t), x = dayFor(t);
   if (rec && rec.type !== "missed") {
-    // On a day with both, one half can be left
-    const left = x && rec.programId === x.program.id && x.day.type === "lift" && x.day.sport ? (rec.type !== "lift" ? "the lifting" : !rec.cardio ? `the ${sportName(x.day.sport.ex).toLowerCase()}` : "") : "";
+    const left = leftOn(t);
     const last = S.sessions.filter((s) => s.type === "lift" && s.date < t && s.label === rec.label && s.programId === rec.programId).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     const vol = last && sessionVolume(last) ? Math.round((sessionVolume(rec) / sessionVolume(last) - 1) * 100) : 0;
     const best = recentPRs(0);
@@ -1689,9 +1718,9 @@ function heroCard(t, next, plan) {
     return card(" is-done", `<div class="t-row"><div><p class="eyebrow">${left ? "Half done" : "Done today"}</p><h2 class="hero-title">${esc(rec.label)}</h2></div><span class="big-check">${I.check}</span></div>
       <p class="muted">${esc(sessionSummary(rec))}${vol > 0 ? `. ${vol}% more than last time` : ""}</p>
       ${best.length ? `<p class="best">${best.length > 1 ? `${best.length} new bests` : "New best"}</p>${list(best.slice(0, 4).map((p) => line(S.library[p.ex].name, kg(p.weight))), best.length - 4)}` : ""}
-      ${left ? `<a class="btn primary" href="#/log?date=${t}">Log ${esc(left)}</a>` : `<a class="link" href="#/history?date=${t}">See or edit it</a>`}${after}`);
+      ${left ? `<a class="btn" href="#/log?date=${t}">Log ${esc(left)}</a>` : `<a class="link" href="#/history?date=${t}">See or edit it</a>`}${after}`);
   }
-  if (!plan) return card("", `<p class="eyebrow">All caught up</p><h2 class="hero-title">Nothing scheduled</h2><a class="btn primary" href="#/plan">Open plan</a>`);
+  if (!plan) return card("", `<p class="eyebrow">All caught up</p><h2 class="hero-title">Nothing scheduled</h2><a class="btn" href="#/plan">Open plan</a>`);
 
   const isLift = plan.day.type === "lift", sport = sportOf(plan.day), late = next < t, early = next > t;
   const when = late ? `${D.rel(next)}, still to do` : early && !programFor(t) ? `Starts ${D.rel(next).replace(/^T/, "t")}` : early && !isScheduled(t) ? `Rest day. Next: ${D.rel(next).replace(/^T/, "t")}` : D.rel(next);
@@ -1704,7 +1733,7 @@ function heroCard(t, next, plan) {
     return card("", `<p class="eyebrow">${esc(late ? when : "In progress")}</p><h2 class="hero-title">${esc(dr.label)}</h2>
       <p class="muted">${p.ok} of ${p.n} done</p><div class="bar-track"><span style="width:${p.pct}%"></span></div>
       ${rest.length ? list(rest.slice(0, 4).map((i) => line(i.name, setsTicked(i) ? `${setsTicked(i)} of ${i.setReps.length} sets` : i.setReps ? loadText(i) || (isBW(i) && i.s?.action !== "new" ? "BW" : setsText(i.setReps)) : esc(i.goal || ""), i.setReps ? lastLadder(i.ex, i.min, i.max, i.s, next) : "")), rest.length - 4) : ""}
-      <a class="btn primary" href="#/log?date=${next}">Continue</a>`);
+      <a class="btn" href="#/log?date=${next}">Continue</a>`);
   }
 
   const n = { up: 0, down: 0, deload: 0 };
@@ -1715,7 +1744,7 @@ function heroCard(t, next, plan) {
     <p class="muted">${esc(isLift ? `${sport ? `${sportPlan(sport)}, then ` : ""}${plural(plan.items.length, "exercise")}, about ${estMinutes(plan.items)} min` : sportPlan(sport, plan.day.label))}</p>
     ${sums ? `<p class="muted">${cap(sums)}</p>` : ""}
     ${isLift ? list([...(sport ? [line(sportName(sport.ex), sportGoal(sport))] : []), ...plan.items.slice(0, 4).map((i) => line(S.library[i.ex]?.name, load(i), lastLadder(i.ex, rangeOf(i).min, rangeOf(i).max, i.s, next)))], plan.items.length - 4) : ""}
-    <a class="btn${early ? "" : " primary"}" href="#/log?date=${next}">${early ? "Start early" : isLift ? "Start session" : "Log it"}</a>
+    <a class="btn" href="#/log?date=${next}">${early ? "Start early" : isLift ? "Start session" : "Log it"}</a>
     ${late ? `<button class="link" onclick="A.markMissed('${next}')">I skipped it</button>` : ""}`);
 }
 /* In a Safari tab the app has the browser's bars around it. Said once, and never again after closing it */
@@ -1731,7 +1760,7 @@ function viewHome() {
   const next = nextSessionDate();
   const main = mainDate(); // an unlogged session from yesterday or the day before is a line under it
   const bi = blockInfo();
-  const hero = heroCard(t, main, main ? sessionPlan(main) : null), busy = hero.includes("btn primary");
+  const hero = heroCard(t, main, main ? sessionPlan(main) : null), busy = main && main <= t;
   const over = main !== next ? `<section class="tile over"><p><b>${esc(dayFor(next).day.label)}</b><small>${esc(D.diff(t, next) === 1 ? "Yesterday" : `${D.DAYS[D.wd(next)]} ${D.short(next)}`)}, not logged</small></p><a class="btn sm" href="#/log?date=${next}">Log it</a><button class="btn sm" onclick="A.markMissed('${next}')">Skipped</button></section>` : "";
 
   // Week strip
@@ -2223,7 +2252,7 @@ function findNextOccurrence(exId) {
 /* ---------------- Progress ---------------- */
 function viewProgress() {
   const next = mainDate();
-  if (!S.sessions.some((s) => s.type !== "missed")) return `${topRoot("Progress")}<main class="progress"><section class="tile"><h3 class="t-title">Nothing to show yet</h3><p class="muted">Your charts start with the first session you save.</p><div class="stack"><a class="btn primary" href="${next ? `#/log?date=${next}` : "#/plan"}">${next ? `Log ${esc(dayFor(next).day.label)}` : "Open plan"}</a></div></section></main>`;
+  if (!S.sessions.some((s) => s.type !== "missed")) return `${topRoot("Progress")}<main class="progress"><section class="tile"><h3 class="t-title">Nothing to show yet</h3><p class="muted">Your charts start with the first session you save.</p><div class="stack"><a class="btn" href="${next ? `#/log?date=${next}` : "#/plan"}">${next ? `Log ${esc(dayFor(next).day.label)}` : "Open plan"}</a></div></section></main>`;
   const range = q().get("range") || "5w";
   const from = rangeStart(range);
   const t = D.todayIso();
@@ -2382,10 +2411,10 @@ function viewMe() {
 
 function viewBackup() {
   const json = JSON.stringify({ app: "gym-tracker", exportedAt: new Date().toISOString(), state: { ...S, draft: null, drafts: undefined, at: undefined, cloud: null, sync: undefined, mealQueue: [] } });
-  return `${topSub("#/me", "You")}<main class="backup"><h1 class="page-title">Backup & restore</h1>
-    <section class="tile"><h3 class="t-title">Make a backup</h3><p class="muted">${S.sessions.length} sessions, ${S.programs.length} programs, ${Object.keys(S.food).length} food days.</p>
+  return `${topSub(S ? "#/me" : "#/welcome", S ? "You" : "Back")}<main class="backup"><h1 class="page-title">Backup & restore</h1>
+    ${S ? `<section class="tile"><h3 class="t-title">Make a backup</h3><p class="muted">${S.sessions.length} sessions, ${S.programs.length} programs, ${Object.keys(S.food).length} food days.</p>
       <div class="${window.__INLINE_BUILD__ ? "stack" : "row2"}"><button class="btn" onclick="A.copyBackup()">Copy backup</button>${window.__INLINE_BUILD__ ? "" : `<button class="btn" onclick="A.downloadBackup()">Download file</button>`}</div>
-      <textarea id="bk-out" readonly rows="3" aria-label="Backup text">${esc(json)}</textarea></section>
+      <textarea id="bk-out" readonly rows="3" aria-label="Backup text">${esc(json)}</textarea></section>` : ""}
     <section class="tile"><h3 class="t-title">Restore</h3><p class="muted">Paste a backup or pick the file. This replaces what's on this device.</p>
       <textarea id="bk-in" rows="3" placeholder="Paste backup here" aria-label="Backup to restore"></textarea>
       <div class="row2"><button class="btn" onclick="A.restoreText()">Restore</button><label class="btn file">Choose file<input type="file" accept=".json,application/json,text/plain" onchange="A.restoreFile(this)"></label></div></section>
@@ -2444,6 +2473,19 @@ function leave(h, top) {
   trail[trail.length - 1] = { h, y: 0 };
   location.replace(h);
 }
+/* The menu is on every page except the workout, where Save has its place, and before you start */
+const SECTION = { "#/program": "#/plan", "#/day": "#/plan", "#/new-program": "#/plan", "#/library": "#/plan", "#/exercise": "#/progress", "#/history": "#/progress" };
+function drawNav(route) {
+  const nav = document.getElementById("nav"), show = !!S && !document.querySelector(".savebar");
+  nav.hidden = !show;
+  document.body.classList.toggle("has-nav", show);
+  if (!show) return;
+  const at = route === "#/exercise" && q().get("from") === "library" ? "#/plan" : SECTION[route] || route;
+  const tab = ([h, l, i]) => `<a href="${h}" class="nb${h === at ? " on" : ""}"${h === route ? ' aria-current="page" onclick="event.preventDefault();window.scrollTo(0,0)"' : h === at ? ' aria-current="true"' : ""}>${I[i]}<span>${l}</span></a>`;
+  const b = trainNow(), el = b.go.startsWith("href") ? "a" : "button";
+  const barbell = `<${el} class="go${b.cls ? ` ${b.cls}` : ""}" ${b.go} aria-label="${esc(b.label)}">${b.cls === "live" ? ring(b.pct / 100, 56, 4) : ""}${b.cls === "done" ? I.check : BARBELL}</${el}>`;
+  nav.innerHTML = TABS.slice(0, 2).map(tab).join("") + barbell + TABS.slice(2).map(tab).join("");
+}
 /* keep: true = same place after redrawing this page, a number = that far down */
 function render(keep) {
   applyMode();
@@ -2454,16 +2496,7 @@ function render(keep) {
   const y = window.scrollY;
   const app = document.getElementById("app");
   app.innerHTML = ROUTES[route]();
-  const tab = TABS.find((t) => t[0] === route);
-  const nav = document.getElementById("nav");
-  if (tab) {
-    nav.innerHTML = TABS.map(([h, l, i]) => `<a href="${h}" class="${h === route ? "on" : ""}" ${h === route ? `aria-current="page" onclick="event.preventDefault();window.scrollTo(0,0)"` : ""}>${I[i]}<span>${l}</span></a>`).join("");
-    nav.hidden = false;
-    document.body.classList.add("has-nav");
-  } else {
-    nav.hidden = true;
-    document.body.classList.remove("has-nav");
-  }
+  drawNav(route);
   hideTip();
   const same = keep === true && route === lastRoute;
   window.scrollTo(0, same ? y : keep > 0 && keep !== true ? keep : 0);
@@ -2987,6 +3020,12 @@ const A = {
   loadDemo() { S = seedDemo(); saveState(); location.hash = "#/home"; render(); },
 
   /* ---- logger ---- */
+  restDay() { // the barbell on a day with nothing planned: an earlier one you haven't logged, or the next one early
+    const t = D.todayIso(), main = mainDate(), late = main < t ? main : null, soon = late ? scheduledStep(t, 1) : main;
+    const name = (d) => `${dayFor(d).day.label}, ${D.rel(d).replace(/^(T|Y)(?=omorrow|esterday)/, (c) => c.toLowerCase())}`;
+    openSheet(`<div class="sheet-head"><h2>${programFor(t) ? "Rest day" : "Nothing planned today"}</h2></div><p class="muted">${late ? `Not logged yet: ${esc(name(late))}. ` : ""}${soon ? `Next: ${esc(name(soon))}.` : ""}</p>
+      <div class="stack">${late ? `<a class="btn primary" href="#/log?date=${late}">Log ${esc(dayFor(late).day.label)}</a>` : ""}${soon ? `<a class="btn${late ? "" : " primary"}" href="#/log?date=${soon}">Start ${late ? esc(dayFor(soon).day.label) : "it"} early</a>` : ""}<button class="btn ghost" onclick="A.closeSheet()">Not now</button></div>`);
+  },
   _el: (k) => document.getElementById(`row-${k}`),
   /* Redraws one exercise. Only after a tap, never while a field reports its value: that would swallow the tap. */
   _row(k) {
@@ -3380,7 +3419,7 @@ const A = {
     const key = `${pid}:${di}:${i}`, el = () => document.getElementById(`item-${i}`), y = el().getBoundingClientRect().top;
     A._edit = A._edit === key ? null : key;
     render(true); window.scrollBy(0, el().getBoundingClientRect().top - y);
-    const low = el().getBoundingClientRect().bottom + 16 - window.innerHeight;
+    const low = el().getBoundingClientRect().bottom + 16 - document.getElementById("nav").getBoundingClientRect().top;
     if (A._edit && low > 0) window.scrollBy(0, low);
   },
   /* Sets and reps of the open one, in place. more: the button is still held */

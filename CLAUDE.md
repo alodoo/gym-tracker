@@ -35,7 +35,8 @@ Inside `index.html`: state is `S` (saved with `saveState()`), pages are `view…
 - Blue means the main button, today and what's done. In charts the past is grey and only the current one is blue. Everything else is neutral: no glow, no glass, no gradients.
 - No red or green. Done is filled, missed is hollow with a cross. Dashed only means "not done yet".
 - Seven text sizes (`--fs-…`), weights 400, 500 and 600, spacing on a 4 px grid. The tests check all three.
-- One bright button per screen. In the workout it's Done; Save stays on screen but only turns bright once everything is ticked.
+- The menu (`drawNav`) is on every page except the workout, where Save has its place. The barbell in the middle is the way to train from any screen: `trainNow()` decides what it does. It is blue until today is done, so no other button that starts or continues a workout is bright.
+- Besides the barbell, one bright button per screen at most. In the workout it's Done; Save stays on screen but only turns bright once everything is ticked.
 - The rep ladder (`ladder()`) is the app's own sign: one step per rep in the range, filled to the lowest set, blue when the weight goes up. Use it instead of arrows, and leave it out when there is nothing logged.
 - Numbers in full with their unit (20,147 kg, not 20k), and say what a total adds up.
 - Touch areas are at least 44 px, and everything reacts when pressed.
