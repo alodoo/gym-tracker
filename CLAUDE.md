@@ -6,7 +6,7 @@ Personal gym and food tracker, used on an iPhone from the home screen, often mid
 
 | File | What it is |
 | --- | --- |
-| `index.html` | The whole app: styles, data, coach, views, sync, actions. Fonts are embedded, so read it in parts and skip the `@font-face` lines |
+| `index.html` | The whole app: styles, data, coach, views, sync, actions. The font is embedded, so skip the `@font-face` line |
 | `sw.js` | Opens the app from its saved copy and fetches updates in the background |
 | `docs/coaching-rules.md` | How the next weight is chosen. The source of truth for the coach |
 | `tests/` | See the README for how to run them |
@@ -30,14 +30,19 @@ Inside `index.html`: state is `S` (saved with `saveState()`), pages are `view…
 
 ## Design
 
-- Three looks share one structure: Midnight (`glow`), Logbook (`mono`), Bento (`bento`). Check all three at 390 and 320 px.
-- No red or green. Done is filled, missed is hollow or dashed.
-- One filled button per screen. On the workout screen it's Save, always visible.
+- One look, dark and light. `S.settings.mode` is `auto` (follows the phone), `light` or `dark`; `applyMode()` puts it on `<html data-mode>`, and a small script in the head does the same before the first paint. Colors are variables at the top of the styles: change both versions, and check both at 390 and 320 px.
+- An iPhone always draws the clock of an installed app in white, so the strip under it (`#edge`) stays dark in light mode.
+- Blue means the main button, today and what's done. In charts the past is grey and only the current one is blue. Everything else is neutral: no glow, no glass, no gradients.
+- No red or green. Done is filled, missed is hollow with a cross. Dashed only means "not done yet".
+- Seven text sizes (`--fs-…`), weights 400, 500 and 600, spacing on a 4 px grid. The tests check all three.
+- One bright button per screen. In the workout it's Done; Save stays on screen but only turns bright once everything is ticked.
+- The rep ladder (`ladder()`) is the app's own sign: one step per rep in the range, filled to the lowest set, blue when the weight goes up. Use it instead of arrows, and leave it out when there is nothing logged.
+- Numbers in full with their unit (20,147 kg, not 20k), and say what a total adds up.
 - Touch areas are at least 44 px, and everything reacts when pressed.
 - No empty charts or rows of dashes: leave the block out until there is something in it.
 - Offer Undo when something can be undone. Ask first when it can't.
 - Motion stays quiet: press feedback and sheets only. Nothing animates while logging, switching tabs or reading charts. Respect reduced motion.
-- Interface text is in English, with Series, Reps and Peso as labels.
+- Interface text is in English only. Plain labels, no greetings, no hype, no exclamation marks.
 
 ## Releasing
 

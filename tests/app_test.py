@@ -507,6 +507,92 @@ with sync_playwright() as p:
     g.evaluate("S.draft.cardio.min = 31; touch()"); g.evaluate(PLAN, "hammer-curls"); g.wait_for_timeout(100)
     ok("but never over what you typed", g.input_value("#sp-min") == "31" and "Skull Crushers" in g.inner_text("main"), g.inner_text("main")[:200])
 
+    # ---------- The look (1.8): one design, dark and light ----------
+    page = open(os.path.join(ROOT, "index.html"), encoding="utf8").read()
+    css = re.sub(r"@font-face \{.*?\}\n", "", "".join(re.findall(r"<style>(.*?)</style>", page, re.S)), flags=re.S)
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    sizes = set(re.findall(r"--fs-\d+: (\d+px)", css)); loose = re.findall(r"font-size: (?!var\(--fs-)[^;]+", css)
+    ok("at most eight text sizes", len(sizes) <= 8 and not loose, (sizes, loose))
+    weights = set(re.findall(r"font-weight: ([\w-]+)", css)) | set(re.findall(r'font-weight="(\w+)"', page))
+    ok("no heavy weights", weights <= {"400", "500", "600"}, weights)
+    off = [m for m in re.findall(r"(?<![\w-])(?:padding|margin|gap|(?:padding|margin)-\w+): ([^;}]+)", css) for n in re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)px", m) if float(n) % 4 and float(n) > 2]
+    ok("spacing sits on the 4 px grid", not off, off)
+    ok("no glow, glass or coloured gradients", not re.search(r"radial-gradient|backdrop-filter|box-shadow|linear-gradient\((?![^;]*(?:transparent))", css) and "linearGradient" not in page)
+    ok("one look and one font", "data-look" not in page and page.count("@font-face") == 1 and "Barlow" not in page and "Sora" not in page, page.count("@font-face"))
+    ok("the app is at least a third smaller than 1.7", len(page) < 515450 * 0.67, len(page))
+    ok("all in one language", not re.search(r"\bPeso\b|\bSeries\b", page), re.findall(r".{20}\b(?:Peso|Series)\b.{20}", page)[:3])
+
+    mode = lambda: g.evaluate("[document.documentElement.dataset.mode, getComputedStyle(document.body).backgroundColor, document.querySelector('meta[name=theme-color]').content]")
+    for phone_is in ["dark", "light"]:
+        g = phone(color_scheme=phone_is); a = mode()
+        ok(f"Auto: a {phone_is} phone gets the {phone_is} version, also on the welcome screen", a[0] == phone_is, a)
+    g = phone(color_scheme="light"); g.evaluate("A.loadDemo()"); g.wait_for_timeout(100); day = mode()
+    g.emulate_media(color_scheme="dark"); g.wait_for_timeout(100); night = mode()
+    ok("Auto: changes by itself when the phone does", day[0] == "light" and night[0] == "dark" and day[1] != night[1] and day[2] != night[2], (day, night))
+    go(g, "#/me"); g.get_by_role("button", name="Light", exact=True).click(); g.wait_for_timeout(100); a = mode()
+    ok("you can choose Light", a[0] == "light" and g.locator(".look .on").inner_text() == "Light", a)
+    g.goto("about:blank"); g.goto(URL); g.wait_for_timeout(300); ok("and it stays chosen", mode()[0] == "light", mode())
+    g.route(URL, lambda r: r.fulfill(body=page[:page.index('<div id="app">')] + "</body></html>", content_type="text/html")); g.goto("about:blank"); g.goto(URL)
+    ok("no flash of the other version while it opens", g.evaluate("document.documentElement.dataset.mode") == "light", g.evaluate("document.documentElement.dataset.mode"))
+    g = phone(color_scheme="light"); g.evaluate("""() => { const s = seedDemo(); s.settings = { name: 'Alex', theme: 'bento', kcal: 2600, protein: 150 }; localStorage.setItem('gt_state_v3', JSON.stringify(s)) }"""); g.reload(); g.wait_for_timeout(300)
+    ok("coming from 1.7 with another look: starts on Auto, nothing lost", mode()[0] == "light" and g.evaluate("S.settings.mode") == "auto" and g.evaluate("S.sessions.length") > 5, mode())
+    ok("the strip under the iPhone's white clock is dark in light mode too", g.evaluate("(() => { const c = getComputedStyle(document.getElementById('edge')).backgroundColor.match(/\\d+/g).map(Number); return Math.max(...c.slice(0, 3)) < 40 })()"))
+
+    # Text you can read: 4.5 to 1 against whatever is behind it
+    CONTRAST = """() => { const out = [], P = (c) => { const m = c.match(/[\\d.]+/g).map(Number); return m.length < 4 ? [...m, 1] : m };
+        const lum = (c) => { const f = c.slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2] };
+        const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+        const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+        while ((n = w.nextNode())) { const e = n.parentElement; if (!n.data.trim() || !e.getClientRects().length || e.closest('#toast, #tip, #splash, script, :disabled')) continue;
+          const s = getComputedStyle(e), svg = !!e.closest('svg'), stack = []; for (let x = e; x; x = x.parentElement) { const b = P(getComputedStyle(x).backgroundColor); stack.push(b); if (b[3] === 1) break; }
+          const bg = stack.reverse().reduce((a, b) => over(b, a)), fg = over(P(svg ? s.fill : s.color), bg), a = lum(fg), b = lum(bg), r = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          if (r < 4.5) out.push([n.data.trim().slice(0, 30), r.toFixed(2)]); } return out }"""
+    for look in ["dark", "light"]:
+        bad = []
+        g, d, n = workout(); g.evaluate("k => A.setting('mode', k)", look)
+        for h in ["#/home", f"#/log?date={d}", "#/plan", "#/progress", "#/fuel", "#/me", "#/library", "#/exercise?id=bench", "#/history", "#/new-program", "#/backup", f"#/day?id={g.evaluate('S.programs[0].id')}&d=0"]:
+            go(g, h); bad += [(h, *x) for x in g.evaluate(CONTRAST)]
+        go(g, f"#/log?date={d}"); tick(0); g.locator("#row-1 .lrow-t").click(); g.wait_for_timeout(100)
+        for k in range(20):
+            if not g.locator(".set-done").count(): break
+            g.locator(".set-done").click(); g.wait_for_timeout(400)
+        bad += [("workout", *x) for x in g.evaluate(CONTRAST)]
+        A_OPEN = "A.openLibrary('log')"; g.evaluate(A_OPEN); g.wait_for_timeout(400); bad += [("library sheet", *x) for x in g.evaluate(CONTRAST)]
+        ok(f"{look}: all text is readable", not bad, bad[:12])
+
+    # ---------- Wording and figures (1.8) ----------
+    g = phone(); g.evaluate("A.loadDemo()"); g.wait_for_timeout(100)
+    ok("Home is titled with the day, not a greeting", g.inner_text(".top-title") == g.evaluate("D.DAYS_LONG[D.wd(D.todayIso())]") and "Hi," not in g.inner_text("#app"), g.inner_text(".top-title"))
+    home = g.inner_text("main"); want = g.evaluate("(() => { const b = buckets('5w').filter((x) => !x.current && x.value > 0).pop(); return fmtInt(b.value) + ' kg' })()")
+    ok("the weekly total is written in full, and says what it is", want in home.replace("\n", " ") and "k kg" not in home and "all sets added up" in home, home[-260:])
+    go(g, "#/fuel"); ok("the target on the chart reads like the one above it", "Target 2,600" in g.inner_text("main"), g.locator(".ref-l").all_inner_texts())
+    for r in ["5w", "3m", "all"]:
+        go(g, f"#/progress?range={r}"); txt = g.locator(".consistency").inner_text(); crosses = g.locator(".hm-x").count(); full = g.locator(".hm.done").count()
+        ok(f"{r}: done and missed match the grid", f"{full} done, {crosses} missed" in txt, (txt[:120], full, crosses))
+    ok("charts: only the current one is blue", g.evaluate("(() => { const b = [...document.querySelectorAll('.bar')], c = (e) => getComputedStyle(e).fill; return new Set(b.filter((e) => !e.classList.contains('cur')).map(c)).size === 1 && b.every((e) => e.classList.contains('cur') || c(e) !== c(b[b.length - 1])) })()"))
+    g = phone(); g.evaluate("""() => { S = freshState(); const t = D.todayIso(), start = D.addIso(D.monday(t), 7), days = [0,1,2,3,4,5,6].map((i) => i < 5 ? { type: 'lift', label: 'A', items: [{ ex: 'squats', sets: 3, min: 5, reps: 8 }] } : { type: 'rest', label: 'Rest', items: [] });
+        S.programs = [{ id: 'm', name: 'Maintenance', start, weeks: 0, days, createdAt: t }]; saveState(); location.hash = '#/home'; render() }"""); g.wait_for_timeout(150)
+    home = g.inner_text("main"); ok("a program that hasn't started says when it does, with no 0/0", "Starts" in home and "Mon" in home and "/0" not in home and "0 sessions" not in home and g.locator(".week").count() == 0, home)
+
+    # ---------- Done, Save and the rep ladder (1.8) ----------
+    g, t = seven(); BG = "s => getComputedStyle(document.querySelector(s)).backgroundColor"; blue = g.evaluate("(() => { const e = document.createElement('i'); e.style.color = 'var(--accent)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c })()")
+    ok("Done is the bright button, Save waits", g.evaluate(BG, "#row-0 .set-done") == blue and g.evaluate(BG, ".savebar .btn") != blue, (blue, g.evaluate(BG, "#row-0 .set-done"), g.evaluate(BG, ".savebar .btn")))
+    steps = lambda i: g.evaluate("i => { const l = document.querySelector(`#row-${i} .ladder`); return l && [l.children.length, l.querySelectorAll('.on').length, l.classList.contains('up')] }", i)
+    ok("the ladder has one step per rep in the range, filled to last time's lowest set", steps(0) == [4, 1, False] and steps(2) == [6, 1, False], (steps(0), steps(2)))
+    ok("it says so to VoiceOver", "5 of 8" in (g.locator("#row-0 .ladder").get_attribute("aria-label") or ""), g.locator("#row-0 .ladder").count() and g.locator("#row-0 .ladder").get_attribute("aria-label"))
+    for k in range(3): plus("r:0").click(); g.wait_for_timeout(40)
+    for i in range(7): tick(i)
+    ok("a finished exercise shows today", steps(0)[1] == 2 if steps(0) else False, steps(0))
+    ok("everything ticked: now Save is the bright one", g.evaluate(BG, ".savebar .btn") == blue and g.locator(".set-done").count() == 0)
+    g.evaluate("() => { S.draft = null; S.at = null; S.sessions.forEach((s) => s.items.forEach((i) => { i.setReps = i.setReps.map(() => i.max) })); saveState(); location.hash = '#/home'; render() }"); g.wait_for_timeout(150)
+    rows = g.evaluate("[...document.querySelectorAll('.hero-list .ladder')].map((l) => l.classList.contains('up') && l.querySelectorAll('.on').length === l.children.length)")
+    ok("Home: every set at the top last time is a full blue ladder, no arrows", len(rows) == 4 and all(rows) and g.locator(".hero .hl-up, .hero .tag").count() == 0, rows)
+    ok("Home says how many go up", "Weight up on 7" in g.inner_text(".hero"), g.inner_text(".hero"))
+    go(g, "#/exercise?id=squats"); ok("the exercise page shows the ladder with its numbers", g.locator(".next-s .ladder.big.up i.on").all_inner_texts() == ["5", "6", "7", "8"], g.inner_text(".next-s"))
+    g.evaluate("() => { S.sessions.forEach((s) => s.items.forEach((i) => { i.tag = 'max' })); S.sessions.shift(); saveState(); location.hash = '#/home'; render() }"); g.wait_for_timeout(150)
+    ok("full but at your limit isn't blue: the weight stays", g.locator(".hero-list .ladder").count() == 4 and g.locator(".hero-list .ladder.up").count() == 0)
+    g, t = seven(last=False); ok("no empty ladders before the first time", g.locator(".ladder").count() == 0); go(g, "#/home"); ok("nor on Home", g.locator(".ladder").count() == 0)
+
     # ---------- Reach and touch ----------
     SMALL = """() => { const out = {}; document.querySelectorAll('button:not(:disabled), .chip, .seg > a, .avatar, .btn, .tick, .act label, .next-up').forEach((e) => {
                     if (!e.offsetParent || e.closest('#toast')) return; e.scrollIntoView({ block: 'center', inline: 'center' });
@@ -518,10 +604,10 @@ with sync_playwright() as p:
                     while ((n = w.nextNode())) { if (!n.parentElement.getClientRects().length) continue;
                       for (const m of n.data.matchAll(/[^\\s·×–\\-\\/+,.%]{2,}/g)) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
                         if (new Set([...r.getClientRects()].filter((q) => q.width).map((q) => Math.round(q.top))).size > 1) out.push(m[0]); } } return out }"""
-    for look in ["glow", "mono", "bento"]:
+    for look in ["dark", "light"]:
         for width in [390, 320]:
             split = []
-            g, d, n = workout(width); g.evaluate("k => A.setting('theme', k)", look); g.wait_for_timeout(150)
+            g, d, n = workout(width); g.evaluate("k => A.setting('mode', k)", look); g.wait_for_timeout(150)
             box = g.locator(".savebar .btn").bounding_box()
             ok(f"{look} {width}: Save is on screen without scrolling", box and box["y"] + box["height"] <= 844, box)
             g.evaluate("window.scrollTo(0, document.body.scrollHeight)"); g.wait_for_timeout(100)
@@ -532,7 +618,7 @@ with sync_playwright() as p:
                 small = g.evaluate(SMALL); split += [(h, x) for x in g.evaluate(SPLIT)]
                 ok(f"{look} {width} {h.split('?')[0]}: buttons are at least 44 px", not small, small)
                 ok(f"{look} {width} {h.split('?')[0]}: nothing sticks out sideways", g.evaluate("document.documentElement.scrollWidth") == width, g.evaluate("document.documentElement.scrollWidth"))
-            g2, t = week(BOTH, width=width); g, keep = g2, g; g.evaluate("k => A.setting('theme', k)", look); g.wait_for_timeout(150)
+            g2, t = week(BOTH, width=width); g, keep = g2, g; g.evaluate("k => A.setting('mode', k)", look); g.wait_for_timeout(150)
             for h in [f"#/log?date={t}", f"#/log?date={g.evaluate('D.addIso(D.todayIso(), 1)')}", f"#/day?id=mix&d={g.evaluate('D.wd(D.todayIso())')}", "#/home", "#/program?id=mix"]:
                 go(g, h); small = g.evaluate(SMALL); split += [(h, x) for x in g.evaluate(SPLIT)]
                 ok(f"{look} {width} both {h.split('?')[0]}: buttons are at least 44 px", not small, small)
@@ -544,7 +630,6 @@ with sync_playwright() as p:
     ok("ten sets fit on the smallest phone", g.evaluate("document.documentElement.scrollWidth") == 320, g.evaluate("document.documentElement.scrollWidth"))
     q = g.evaluate("(() => { const t = document.querySelector('.stats3'), r = t.closest('.tile').getBoundingClientRect().right, e = [...t.querySelectorAll('b')].map((b) => { const g = document.createRange(); g.selectNodeContents(b); return g.getBoundingClientRect().right }); return [r, Math.max(...e), t.innerText] })()")
     ok("long weights stay inside their tile, and the change isn't rounded", q[1] <= q[0] - 12 and "107.25 kg" in q[2], q)
-    go(g, "#/me"); ok("the looks show their colours", all(x["w"] > 40 and x["o"] == "1" for x in g.evaluate("[...document.querySelectorAll('.theme-c')].map((e) => { const c = e.firstElementChild, s = getComputedStyle(c); return { w: c.offsetWidth, o: s.opacity } })")))
     g, d, n = workout()
     for sel in [".sb", ".tick", ".set", ".act label", ".savebar .btn", ".add-row"]:
         ok(f"{sel}: quick taps don't zoom", g.evaluate("s => getComputedStyle(document.querySelector(s)).touchAction", sel) == "manipulation")
@@ -555,7 +640,7 @@ with sync_playwright() as p:
         g.mouse.move(q["x"] + q["width"] / 2, q["y"] + q["height"] / 2); a = b.evaluate("e => getComputedStyle(e).transform + getComputedStyle(e).opacity + getComputedStyle(e).backgroundColor")
         g.mouse.down(); g.wait_for_timeout(250); z = b.evaluate("e => getComputedStyle(e).transform + getComputedStyle(e).opacity + getComputedStyle(e).backgroundColor")
         g.mouse.move(1, 1); g.mouse.up(); return a != z
-    for h, sels in [("#/home", [".hero .btn", ".qbtn", "#nav a", ".tile-link", ".dp"]), (f"#/log?date={d}", [".sb", ".tick", ".set", ".act label", ".lrow-t", ".savebar .btn"]), ("#/library", [".chip", ".lrow-link"]), ("#/me", [".row-link", ".theme-c"])]:
+    for h, sels in [("#/home", [".hero .btn", ".qbtn", "#nav a", ".tile-link", ".dp"]), (f"#/log?date={d}", [".sb", ".tick", ".set", ".act label", ".lrow-t", ".savebar .btn"]), ("#/library", [".chip", ".lrow-link"]), ("#/me", [".row-link", ".seg button"])]:
         go(g, h)
         for s in sels: ok(f"{h.split('?')[0]} {s}: reacts when pressed", pressed(s))
     calm = phone(reduced_motion="reduce"); calm.evaluate("A.loadDemo()"); calm.wait_for_timeout(150)
@@ -567,7 +652,7 @@ with sync_playwright() as p:
     ok("no update message on the first visit", "Update" not in g.inner_text("#toast"))
     SLOW["seconds"] = 6; t = time.time(); g.goto(URL, wait_until="commit"); took = time.time() - t
     ok("weak signal: opens at once", took < 1, f"{took:.1f}s"); g.wait_for_timeout(300)
-    ok("weak signal: your data is there", "Hi, Alex" in g.inner_text("#app"))
+    ok("weak signal: your data is there", g.locator("main.home .hero").count() == 1)
     SLOW["seconds"] = 0
     g.context.set_offline(True); g.goto(URL + "?code=x", wait_until="commit"); g.wait_for_timeout(300)
     ok("no signal: opens, also on the way back from sign-in", "Calorie target" in g.inner_text("#app"), g.inner_text("#app")[:80]); g.context.set_offline(False)

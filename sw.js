@@ -1,7 +1,7 @@
 // The app opens from its saved copy straight away, so a weak signal never holds it up.
 // Meanwhile the latest page is fetched for the next opening. Raise CACHE with APP_VERSION in index.html on every release.
 // Requests to other sites (sign-in and sync) are never cached.
-const CACHE = "gym-tracker-v1.7";
+const CACHE = "gym-tracker-v1.8";
 const FILES = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 const HOME = new URL("./", self.location).pathname;
 
